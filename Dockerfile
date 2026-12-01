@@ -1,4 +1,4 @@
-FROM apify/actor-node-puppeteer-chrome:20
+FROM apify/actor-node-puppeteer-chrome:22-25.19.0
 
 COPY --chown=myuser:myuser package*.json ./
 RUN npm --quiet set progress=false \

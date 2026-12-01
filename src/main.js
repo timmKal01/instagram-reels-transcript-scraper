@@ -96,6 +96,11 @@ async function download(url, proxyUrl) {
 const base = (request) => ({ rowType: 'transcript', url: request.url, shortcode: request.userData.shortcode });
 const tail = (request) => ({ sourceInput: request.userData.sourceInput, ...(opt.usedExample ? { exampleInput: true } : {}), scrapedAt });
 
+// The run fee is charged once, when the first reel page loads from Instagram, so a run that never
+// reaches Instagram (browser or proxy failure, every page blocked) costs nothing.
+let runFee;
+const chargeRunFee = () => (runFee ??= Actor.charge({ eventName: EVENT_RUN }).then((r) => !(r?.eventChargeLimitReached && !r.chargedCount)));
+
 async function pushFree(request, reason, extra = {}) {
     summary.noTranscript++;
     await Actor.pushData({ ...base(request), found: false, ...extra, reason: `${reason} Not charged.`, ...tail(request) });
@@ -134,6 +139,11 @@ crawler = new PuppeteerCrawler({
         if (!found) {
             session?.markBad();
             throw new Error("the reel's data didn't load");
+        }
+        if (!(await chargeRunFee())) {
+            summary.stoppedBecause = 'maximum cost per run (too low for the run fee)';
+            await crawler.autoscaledPool?.abort();
+            return;
         }
         summary.reels++;
         if (found.gated) return pushFree(request, "Instagram doesn't show this reel to logged-out visitors (a private account, or an age or region limit).");
@@ -201,12 +211,7 @@ crawler = new PuppeteerCrawler({
     },
 });
 
-if (requests.length) {
-    // One run fee covers starting the browser and loading Instagram's code through the proxy. Runs with no reels to read aren't charged.
-    const start = await Actor.charge({ eventName: EVENT_RUN });
-    if (start?.eventChargeLimitReached && !start.chargedCount) summary.stoppedBecause = 'maximum cost per run (too low for the run fee)';
-    else await crawler.run(requests);
-}
+if (requests.length) await crawler.run(requests);
 
 await Actor.setValue('SUMMARY', { ...summary, audioMinutes: Math.round(summary.audioSeconds / 6) / 10, scrapedAt });
 if (!requests.length && !summary.errors) {
