@@ -1,0 +1,17 @@
+{
+    "actorOutputSchemaVersion": 1,
+    "title": "Output schema of Instagram Reels Transcript Scraper",
+    "description": "Transcripts are pushed to the default dataset, one row per reel. The run's totals are in the key-value store record SUMMARY.",
+    "properties": {
+        "results": {
+            "type": "string",
+            "title": "Transcripts",
+            "template": "{{links.apiDefaultDatasetUrl}}/items"
+        },
+        "summary": {
+            "type": "string",
+            "title": "Run summary",
+            "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/SUMMARY"
+        }
+    }
+}
