@@ -1,13 +1,14 @@
 import { Actor, log } from 'apify';
 import { PuppeteerCrawler } from 'crawlee';
 import { ProxyAgent } from 'undici';
-import { parseReel, findMedia, audioUrlFromDash, reelDetails, isNoSpeech, toSrt } from './reel.js';
-import { transcribe, TranscriptionLimitError, MODEL } from './groq.js';
+import { parseReel, findMedia, audioUrlFromDash, reelDetails, isNoSpeech, toSrt, hookFrom, wordsPerMinute } from './reel.js';
+import { transcribe, translateToEnglish, analyze, TranscriptionLimitError, MODEL, ANALYSIS_MODEL } from './groq.js';
 
 await Actor.init();
 
-/** Must match the event name in this Actor's pay-per-event pricing on Apify. */
+/** Must match the event names in this Actor's pay-per-event pricing on Apify. */
 const EVENT_TRANSCRIPT = 'reel-transcript';
+const EVENT_RUN = 'run-start';
 const EXAMPLE_REELS = ['https://www.instagram.com/reel/DgYYtoZSGsM/'];
 const MAX_REELS = [100, 1000];
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024; // Groq's file limit
@@ -32,8 +33,11 @@ function readInput(input) {
         usedExample: !entries.length,
         maxReels,
         language: language || null,
+        analyze: input.analyze !== false,
         includeSegments: input.includeSegments !== false,
+        includeWordTimestamps: input.includeWordTimestamps === true,
         includeSrt: input.includeSrt === true,
+        translateToEnglish: input.translateToEnglish === true,
     };
 }
 
@@ -142,7 +146,7 @@ crawler = new PuppeteerCrawler({
         const audio = await download(audioUrl, proxyInfo?.url);
         let t;
         try {
-            t = await transcribe(audio, { apiKey, language: opt.language });
+            t = await transcribe(audio, { apiKey, language: opt.language, wordTimestamps: opt.includeWordTimestamps });
         } catch (err) {
             if (err instanceof TranscriptionLimitError) return pushFree(request, 'The speech-to-text service reached its limit for now; run this reel again later.', details);
             throw err;
@@ -150,6 +154,19 @@ crawler = new PuppeteerCrawler({
         if (isNoSpeech(t.text)) return pushFree(request, 'No speech in this reel (music or silence), so there is no transcript.', { ...details, durationSeconds: t.duration });
 
         const wordCount = t.text.split(/\s+/).filter(Boolean).length;
+        const extras = {};
+        if (opt.translateToEnglish && !/^en(glish)?$/i.test(String(t.language ?? ''))) {
+            try { extras.textEnglish = await translateToEnglish(audio, { apiKey }); } catch (err) { extras.translationNote = `Translation unavailable: ${err.message}`; }
+        }
+        if (opt.analyze) {
+            try {
+                extras.analysis = await analyze({ apiKey, transcript: t.text, caption: details.caption, account: details.ownerUsername });
+                if (!extras.analysis) extras.analysisNote = "The AI breakdown couldn't be read this time; the transcript is complete.";
+            } catch (err) {
+                extras.analysis = null;
+                extras.analysisNote = `AI breakdown unavailable: ${err.message}. The transcript is complete.`;
+            }
+        }
         const row = {
             ...base(request),
             found: true,
@@ -157,11 +174,16 @@ crawler = new PuppeteerCrawler({
             durationSeconds: t.duration,
             language: t.language,
             wordCount,
+            wordsPerMinute: wordsPerMinute(wordCount, t.segments),
+            hook: hookFrom(t.segments),
             text: t.text,
+            ...extras,
             ...(opt.includeSegments ? { segments: t.segments } : {}),
+            ...(opt.includeWordTimestamps ? { words: t.words } : {}),
             ...(opt.includeSrt ? { srt: toSrt(t.segments) } : {}),
             transcriptSource: 'speech-to-text',
             model: MODEL,
+            ...(opt.analyze ? { analysisModel: ANALYSIS_MODEL } : {}),
             ...tail(request),
         };
         const result = await Actor.pushData(row, EVENT_TRANSCRIPT);
@@ -179,7 +201,12 @@ crawler = new PuppeteerCrawler({
     },
 });
 
-if (requests.length) await crawler.run(requests);
+if (requests.length) {
+    // One run fee covers starting the browser and loading Instagram's code through the proxy. Runs with no reels to read aren't charged.
+    const start = await Actor.charge({ eventName: EVENT_RUN });
+    if (start?.eventChargeLimitReached && !start.chargedCount) summary.stoppedBecause = 'maximum cost per run (too low for the run fee)';
+    else await crawler.run(requests);
+}
 
 await Actor.setValue('SUMMARY', { ...summary, audioMinutes: Math.round(summary.audioSeconds / 6) / 10, scrapedAt });
 if (!requests.length && !summary.errors) {

@@ -19,10 +19,12 @@ Developer revenue is 80% of the price, minus these costs.
 - sian.agency: $0.028 (187)
 - truefetch: $0.40 a transcript (16)
 
-## Price
-- **My recommendation:** $0.01 a reel plus $0.02 a run.
-- **The user's answer (2026-12-01):** "$0.25". Waiting for them to confirm whether that's per reel or per 1,000 reels. Per 1,000 would be $0.00025 a reel, below the cost.
-- **Charge event:** `reel-transcript`, one per reel that returns a transcript. Free rows aren't charged.
+## Price (the user's decision, 2026-12-01)
+- **$0.25 per `reel-transcript`** (one per reel that returns a transcript) **plus $0.05 per `run-start`** (charged once in code when a run has at least one reel to read). The user said "make it worth it".
+- **I had recommended $0.01 a reel plus $0.02 a run.** At $0.25 the price is 17 times the leader's (steadyfetch, $0.015); the only actor priced near it (truefetch, $0.40) has 16 users a month.
+- **What the price includes**, so it's worth it: the transcript, an AI breakdown from gpt-oss-120b on Groq (summary, key points, topics, call to action, format, hook style), the hook and words per minute, plus optional word timestamps, English translation and SRT.
+- **Cost per reel:** about $0.003 to $0.005, with the analysis adding about $0.0003. Developer share: about $0.197 a reel.
+- **Free rows aren't charged.** No `apify-actor-start` or `apify-default-dataset-item` events, so the run fee doesn't scale with memory.
 
 ## Groq limits
 - **Free tier:** about 8 hours of audio a day, 2,000 requests a day, and 20 requests a minute. When the limit is hit, the Actor waits up to 90 s, then gives that reel a free row.

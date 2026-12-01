@@ -16,11 +16,29 @@
             "editor": "textfield",
             "description": "A language code like \"en\", \"es\" or \"pt\" if all reels are in one language. Empty: the language is detected for each reel."
         },
+        "analyze": {
+            "title": "AI breakdown of each reel",
+            "type": "boolean",
+            "description": "Add an analysis: a short summary, key points, topic tags, the call to action, the format (tutorial, story, promo...) and the hook style. Included in the price.",
+            "default": true
+        },
         "includeSegments": {
             "title": "Include timestamps",
             "type": "boolean",
             "description": "Add a segments list: each spoken phrase with its start and end time in seconds.",
             "default": true
+        },
+        "includeWordTimestamps": {
+            "title": "Include word-by-word timestamps",
+            "type": "boolean",
+            "description": "Add a words list: every word with its start and end time, for captions and clip editing.",
+            "default": false
+        },
+        "translateToEnglish": {
+            "title": "Translate to English",
+            "type": "boolean",
+            "description": "For reels not spoken in English, add textEnglish: the speech translated into English.",
+            "default": false
         },
         "includeSrt": {
             "title": "Include an SRT subtitle file",

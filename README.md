@@ -1,13 +1,16 @@
 # Instagram Reels Transcript Scraper: Reels to Text
 
-Paste Instagram reel links and get what's said in each one as clean text, with timestamps or a ready SRT subtitle file. Each row also carries the reel's caption, account, likes, comments, hashtags and post date. The language is detected for you, and reels with no speech (music, silence) cost nothing.
+Paste Instagram reel links and get what's said in each one as clean text, plus an AI breakdown of the reel: a short summary, the key points, topic tags, the call to action, the format and the hook. Timestamps, word-by-word timing, SRT subtitles and English translation are there when you need them. Each row also carries the reel's caption, account, likes, comments, hashtags and post date, and reels with no speech cost nothing.
 
-Built for repurposing reels into posts, threads and newsletters, feeding transcripts to AI tools, studying what creators say in their hooks, and research across many reels.
+Built for creators and marketers studying what works in reels, repurposing reels into posts, threads and newsletters, and feeding transcripts to AI tools.
 
 ## What you get
 
 - **The spoken words as text:** `text` is the whole transcript; `segments` has each phrase with its start and end time in seconds. Turn on `includeSrt` for an SRT subtitle file.
-- **Any language:** the spoken language is detected for each reel, or set one with `language` (like `"es"`).
+- **An AI breakdown of every reel (`analysis`):** a 2-sentence summary, 2 to 5 key points, topic tags, the call to action ("Comment MEMORY and I'll DM you the link"), the format (tutorial, tips, story, promo...) and the hook style (question, statistic, bold claim...). Included in the price; turn it off with `analyze: false`.
+- **The hook and pace:** `hook` is what's said in the first seconds, and `wordsPerMinute` is how fast it's said.
+- **Word-by-word timing:** turn on `includeWordTimestamps` for every word with its start and end time, for captions and clip editing.
+- **Any language, with English:** the spoken language is detected for each reel (or set it with `language`). Turn on `translateToEnglish` to add `textEnglish` for reels in other languages.
 - **The reel's details at no extra cost:** account, full name, verified badge, caption, hashtags, mentions, likes, comments, post date, location, thumbnail and Instagram's own description of the video.
 - **No account or login needed.** It reads public reels the way a logged-out visitor sees them.
 - **You only pay for transcripts.** A reel with no speech, a photo post, a private or removed reel, or a link that isn't Instagram gets a free row saying why.
@@ -25,12 +28,13 @@ A few reels:
 }
 ```
 
-Spanish reels, with SRT files:
+Spanish reels translated into English, with word timing and SRT files:
 
 ```json
 {
-    "reels": ["https://www.instagram.com/reel/ABC123xyz/"],
-    "language": "es",
+    "reels": ["https://www.instagram.com/reel/DfaZbj9sprw/"],
+    "translateToEnglish": true,
+    "includeWordTimestamps": true,
     "includeSrt": true
 }
 ```
@@ -42,25 +46,40 @@ One row per reel. A real row (the transcript and segments are cut short here):
 ```json
 {
     "rowType": "transcript",
-    "url": "https://www.instagram.com/reel/DZn_a_tsZDj/",
-    "shortcode": "DZn_a_tsZDj",
+    "url": "https://www.instagram.com/reel/DgYYtoZSGsM/",
+    "shortcode": "DgYYtoZSGsM",
     "found": true,
     "ownerUsername": "hubermanlab",
     "ownerFullName": "Andrew Huberman, Ph.D.",
     "ownerVerified": true,
-    "hashtags": ["science", "health", "performance", "protocols", "books"],
-    "postedAt": "2026-06-15T23:35:22.000Z",
-    "likeCount": 134449,
-    "commentCount": 2692,
-    "durationSeconds": 55.1,
+    "hashtags": ["neuroscience", "science", "ciência", "memory", "neurociencia"],
+    "postedAt": "2026-11-30T21:59:38.000Z",
+    "likeCount": 4130,
+    "commentCount": 357,
+    "durationSeconds": 34.4,
     "language": "English",
-    "wordCount": 173,
-    "text": "Hey everyone. All right, my book is finally ready for release. Protocols, an operating manual for the human body ...",
+    "wordCount": 97,
+    "wordsPerMinute": 169,
+    "hook": "In 2010, literally the first study in 50 years and hundreds of millions of women taking hormonal",
+    "text": "In 2010, literally the first study in 50 years and hundreds of millions of women taking hormonal contraception ...",
+    "analysis": {
+        "summary": "The study found that women on hormonal contraception recall the gist of emotional events similarly to men and women in low-hormone phases, rather than detailed memories.",
+        "keyPoints": [
+            "Hormonal contraception affects emotional memory recall",
+            "Women on contraception remember gist like men and low-hormone women",
+            "Memory shifts from details to overall story"
+        ],
+        "topics": ["memory", "hormonal contraception", "gender differences", "neuroscience"],
+        "callToAction": "Comment MEMORY and I will DM you a link to the full episode",
+        "format": "tips",
+        "hookStyle": "statistic"
+    },
     "segments": [
-        { "start": 0, "end": 2.4, "text": "Hey everyone. All right, my book is finally ready for release." }
+        { "start": 0, "end": 4.2, "text": "In 2010, literally the first study in 50 years and hundreds of millions of women taking hormonal" }
     ],
     "transcriptSource": "speech-to-text",
-    "model": "whisper-large-v3-turbo"
+    "model": "whisper-large-v3-turbo",
+    "analysisModel": "openai/gpt-oss-120b"
 }
 ```
 
@@ -71,7 +90,11 @@ A reel without a transcript comes back free, with `found: false` and a `reason`,
 | `rowType` | `transcript` for every reel; `error` for an input that isn't a reel link; `note` when a run has nothing to do |
 | `found` | `true` when the row has a transcript (charged), `false` when not (free, see `reason`) |
 | `text` | The whole transcript as one block of text |
+| `analysis` | The AI breakdown: `summary`, `keyPoints`, `topics`, `callToAction`, `format`, `hookStyle` (when `analyze` is on, the default) |
+| `hook`, `wordsPerMinute` | What's said in the first seconds, and the speaking pace |
 | `segments` | Spoken phrases with `start` and `end` in seconds (when `includeSegments` is on, the default) |
+| `words` | Every word with `start` and `end` (when `includeWordTimestamps` is on) |
+| `textEnglish` | The speech translated into English, for reels in other languages (when `translateToEnglish` is on) |
 | `srt` | The transcript as an SRT file (when `includeSrt` is on) |
 | `language`, `durationSeconds`, `wordCount` | The detected language, the audio length and the number of words |
 | `ownerUsername`, `ownerFullName`, `ownerVerified` | The account that posted the reel |
@@ -83,7 +106,7 @@ The run's totals are saved in the key-value store record `SUMMARY`.
 
 ## How it works
 
-The Actor opens each public reel page the way a logged-out visitor would, takes the reel's audio track, and transcribes it with Whisper large-v3 turbo, a speech-to-text model run by Groq. The audio is sent to Groq only for transcription.
+The Actor opens each public reel page the way a logged-out visitor would, takes the reel's audio track, and transcribes it with Whisper large-v3 turbo, a speech-to-text model run by Groq. The AI breakdown comes from gpt-oss-120b, also run by Groq, reading only the transcript and caption. The audio and transcript are sent to Groq only for these two steps.
 
 - **Public reels only.** Private accounts and reels Instagram hides from logged-out visitors get a free row.
 - **It's machine transcription.** It's accurate for clear speech, but names and slang can come out misspelled, and Instagram doesn't publish captions for reels to check against.
@@ -92,7 +115,14 @@ The Actor opens each public reel page the way a logged-out visitor would, takes 
 
 ## Pricing
 
-<!-- PRICE: fill in once the user confirms the price -->
+Pay per result, no subscription:
+
+| | Price |
+|---|---|
+| Each reel transcribed, with the AI breakdown, hook, timestamps and every option above | **$0.25** |
+| Each run that has reels to read (starts the browser and loads Instagram) | **$0.05** |
+
+Free: reels with no speech, photo posts, private or removed reels, links that aren't reels, and runs with nothing to read. For example, 20 reels in one run cost $5.05. Set a maximum cost per run in Apify and the Actor stops when it's reached.
 
 ## Related
 

@@ -1,7 +1,28 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseReel, findMedia, audioUrlFromDash, reelDetails, isNoSpeech, toSrt } from '../src/reel.js';
-import { waitSeconds } from '../src/groq.js';
+import { parseReel, findMedia, audioUrlFromDash, reelDetails, isNoSpeech, toSrt, hookFrom, wordsPerMinute } from '../src/reel.js';
+import { waitSeconds, cleanAnalysis } from '../src/groq.js';
+
+test('hook: the words of roughly the first 5 seconds, cut at the end of that sentence', () => {
+    const segs = [{ start: 0, end: 2.4, text: 'Hey everyone.' }, { start: 2.4, end: 6, text: 'All right, my book is finally ready. It covers sleep.' }, { start: 6, end: 9, text: 'Later part.' }];
+    assert.equal(hookFrom(segs), 'Hey everyone.');
+    assert.equal(hookFrom([{ start: 0, end: 4, text: 'In 2010, literally the first study in 50 years' }, { start: 4, end: 8, text: 'showed something. Then more' }]), 'In 2010, literally the first study in 50 years showed something.');
+    assert.equal(hookFrom([{ start: 7, end: 9, text: 'Late start' }]), 'Late start');
+    assert.equal(hookFrom([]), null);
+});
+
+test('speaking pace over the talking time', () => {
+    assert.equal(wordsPerMinute(97, [{ start: 0, end: 10, text: 'a' }, { start: 10, end: 34, text: 'b' }]), 171);
+    assert.equal(wordsPerMinute(0, []), null);
+});
+
+test('AI breakdown: cleaned up, wrong values replaced, unusable answers dropped', () => {
+    const a = cleanAnalysis('{"summary":" Two-sentence summary. ","keyPoints":["a","b","",null],"topics":["Sleep","Hormones"],"callToAction":"Comment MEMORY for the link","format":"Tips","hookStyle":"wild guess"}');
+    assert.deepEqual(a, { summary: 'Two-sentence summary.', keyPoints: ['a', 'b'], topics: ['sleep', 'hormones'], callToAction: 'Comment MEMORY for the link', format: 'tips', hookStyle: 'other' });
+    assert.equal(cleanAnalysis('{"summary":"x","callToAction":"none"}').callToAction, null);
+    assert.equal(cleanAnalysis('not json'), null);
+    assert.equal(cleanAnalysis('{"keyPoints":[]}'), null);
+});
 
 test('reel links in every common form', () => {
     for (const s of [

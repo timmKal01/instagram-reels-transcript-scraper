@@ -91,6 +91,23 @@ export function isNoSpeech(text) {
     return words.length <= 2 && words.every((w) => /^(music|applause|silence|laughter|noise|you|thanks?|bye)$/i.test(w));
 }
 
+/** The hook: what's said in roughly the first 5 seconds, finished to the end of that sentence when it ends soon after. */
+export function hookFrom(segments) {
+    const first = segments.filter((s) => s.start < 5);
+    if (!first.length) return segments[0]?.text ?? null;
+    let text = first.map((s) => s.text).join(' ').replace(/\s+/g, ' ').trim();
+    const end = text.search(/[.!?](\s|$)/);
+    if (end > 0 && end < text.length - 1) text = text.slice(0, end + 1);
+    return text.slice(0, 300) || null;
+}
+
+/** Speaking pace over the time someone is actually talking (first segment start to last segment end). */
+export function wordsPerMinute(wordCount, segments) {
+    if (!segments.length || !wordCount) return null;
+    const minutes = (segments[segments.length - 1].end - segments[0].start) / 60;
+    return minutes > 0.05 ? Math.round(wordCount / minutes) : null;
+}
+
 function srtTime(seconds) {
     const ms = Math.max(0, Math.round(seconds * 1000));
     const pad = (n, w = 2) => String(n).padStart(w, '0');
