@@ -1,0 +1,41 @@
+{
+    "title": "Instagram Reels Transcript Scraper",
+    "type": "object",
+    "schemaVersion": 1,
+    "properties": {
+        "reels": {
+            "title": "Reel links",
+            "type": "array",
+            "editor": "stringList",
+            "description": "Instagram reel or video-post links, one per line, like https://www.instagram.com/reel/ABC123xyz/. Share links with ?igsh= work too. Empty: the example reel is used.",
+            "prefill": ["https://www.instagram.com/reel/DgYYtoZSGsM/"]
+        },
+        "language": {
+            "title": "Spoken language (optional)",
+            "type": "string",
+            "editor": "textfield",
+            "description": "A language code like \"en\", \"es\" or \"pt\" if all reels are in one language. Empty: the language is detected for each reel."
+        },
+        "includeSegments": {
+            "title": "Include timestamps",
+            "type": "boolean",
+            "description": "Add a segments list: each spoken phrase with its start and end time in seconds.",
+            "default": true
+        },
+        "includeSrt": {
+            "title": "Include an SRT subtitle file",
+            "type": "boolean",
+            "description": "Add the transcript as SRT text, ready to save as a .srt file.",
+            "default": false
+        },
+        "maxReels": {
+            "title": "Most reels per run",
+            "type": "integer",
+            "editor": "number",
+            "description": "Stops after this many reels (1 to 1000).",
+            "default": 100,
+            "minimum": 1,
+            "maximum": 1000
+        }
+    }
+}

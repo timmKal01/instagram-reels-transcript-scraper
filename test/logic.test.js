@@ -1,0 +1,73 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseReel, findMedia, audioUrlFromDash, reelDetails, isNoSpeech, toSrt } from '../src/reel.js';
+import { waitSeconds } from '../src/groq.js';
+
+test('reel links in every common form', () => {
+    for (const s of [
+        'https://www.instagram.com/reel/DgYYtoZSGsM/',
+        'https://instagram.com/reels/DgYYtoZSGsM?igsh=abc',
+        'instagram.com/reel/DgYYtoZSGsM',
+        'https://www.instagram.com/hubermanlab/reel/DgYYtoZSGsM/',
+        'https://www.instagram.com/tv/DgYYtoZSGsM/',
+    ]) assert.deepEqual(parseReel(s), { shortcode: 'DgYYtoZSGsM', url: 'https://www.instagram.com/reel/DgYYtoZSGsM/' }, s);
+    assert.deepEqual(parseReel('https://www.instagram.com/p/CxYz12345/'), { shortcode: 'CxYz12345', url: 'https://www.instagram.com/p/CxYz12345/' });
+    for (const s of ['', 'hubermanlab', 'https://www.instagram.com/hubermanlab/', 'https://www.youtube.com/watch?v=abc', 'https://example.com/reel/DgYYtoZSGsM']) assert.equal(parseReel(s), null, s);
+});
+
+const page = (json) => `<html><script type="application/json" data-sjs>${JSON.stringify(json)}</script></html>`;
+const media = {
+    code: 'DgYYtoZSGsM', media_type: 2, taken_at: 1796075978, like_count: 4120, comment_count: 356, product_type: 'clips', has_audio: true,
+    user: { username: 'hubermanlab', full_name: 'Andrew Huberman, Ph.D.', is_verified: true },
+    caption: { text: 'Hormones and sleep #science #Health with @someone. More soon' },
+    location: { name: 'Los Angeles' }, original_width: 720, original_height: 1280, display_uri: 'https://cdn/x.jpg',
+    video_dash_manifest: '<MPD><AdaptationSet contentType="video"><Representation bandwidth="900000"><BaseURL>https://cdn/v.mp4</BaseURL></Representation></AdaptationSet>'
+        + '<AdaptationSet contentType="audio"><Representation bandwidth="96000"><BaseURL>https://cdn/a96.mp4?x=1&amp;y=2</BaseURL></Representation>'
+        + '<Representation bandwidth="48000"><BaseURL>https://cdn/a48.mp4?x=1&amp;y=2</BaseURL></Representation></AdaptationSet></MPD>',
+};
+
+test('page data: the reel found deep in the JSON, gated reels told apart', () => {
+    const html = page({ require: [[0, 0, 0, { __bbox: { result: { data: { xig_polaris_media: { if_not_gated_logged_out: media } } } } }]] });
+    assert.equal(findMedia(html, 'DgYYtoZSGsM').media.code, 'DgYYtoZSGsM');
+    assert.equal(findMedia(html, 'OtherCode123'), null);
+    assert.deepEqual(findMedia(page({ data: { xig_polaris_media: { if_not_gated_logged_out: null } } }), 'DgYYtoZSGsM'), { gated: true });
+    assert.equal(findMedia('<html>no data</html>', 'DgYYtoZSGsM'), null);
+});
+
+test('audio: the lowest-bitrate audio track, with &amp; decoded', () => {
+    assert.equal(audioUrlFromDash(media.video_dash_manifest), 'https://cdn/a48.mp4?x=1&y=2');
+    assert.equal(audioUrlFromDash('<MPD><AdaptationSet contentType="video"></AdaptationSet></MPD>'), null);
+    assert.equal(audioUrlFromDash(null), null);
+});
+
+test('details: owner, caption, hashtags, mentions, date and counts', () => {
+    const d = reelDetails(media);
+    assert.equal(d.ownerUsername, 'hubermanlab');
+    assert.equal(d.ownerVerified, true);
+    assert.deepEqual(d.hashtags, ['science', 'Health']);
+    assert.deepEqual(d.mentions, ['someone']);
+    assert.equal(d.postedAt, new Date(1796075978 * 1000).toISOString());
+    assert.equal(d.likeCount, 4120);
+    assert.equal(d.location, 'Los Angeles');
+    assert.equal(d.isVideo, true);
+    assert.equal(reelDetails({ ...media, like_and_view_counts_disabled: true }).likeCount, null);
+    assert.equal(reelDetails({ code: 'x', media_type: 1 }).isVideo, false);
+});
+
+test('no-speech answers from Whisper are caught, real speech is not', () => {
+    for (const t of ['', '.', 'Music', '[Music]', 'Music Music', ' Applause. ', '♪']) assert.equal(isNoSpeech(t), true, JSON.stringify(t));
+    for (const t of ['Hey everyone. All right, my book is finally ready', 'Music is how I relax every evening', 'Thanks for watching, see you tomorrow']) assert.equal(isNoSpeech(t), false, t);
+});
+
+test('SRT from segments', () => {
+    assert.equal(toSrt([{ start: 0.5, end: 3, text: 'a' }, { start: 3661.25, end: 3662.75, text: 'b' }]),
+        '1\n00:00:00,500 --> 00:00:03,000\na\n\n2\n01:01:01,250 --> 01:01:02,750\nb\n');
+});
+
+test('rate-limit waits read from Groq headers', () => {
+    const h = (o) => new Headers(o);
+    assert.equal(waitSeconds(h({ 'retry-after': '12' })), 12);
+    assert.equal(waitSeconds(h({ 'x-ratelimit-reset-audio-seconds': '2m59.5s' })), 179.5);
+    assert.equal(waitSeconds(h({ 'x-ratelimit-reset-requests': '7.66s' })), 7.66);
+    assert.equal(waitSeconds(h({})), 10);
+});

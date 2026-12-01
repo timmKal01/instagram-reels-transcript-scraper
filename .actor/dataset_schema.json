@@ -1,0 +1,44 @@
+{
+    "actorSpecification": 1,
+    "fields": {},
+    "views": {
+        "overview": {
+            "title": "Transcripts",
+            "transformation": {
+                "fields": [
+                    "ownerUsername",
+                    "caption",
+                    "durationSeconds",
+                    "language",
+                    "wordCount",
+                    "text",
+                    "likeCount",
+                    "commentCount",
+                    "postedAt",
+                    "url",
+                    "found",
+                    "reason",
+                    "rowType"
+                ]
+            },
+            "display": {
+                "component": "table",
+                "properties": {
+                    "ownerUsername": { "label": "Account", "format": "text" },
+                    "caption": { "label": "Caption", "format": "text" },
+                    "durationSeconds": { "label": "Length (s)", "format": "number" },
+                    "language": { "label": "Language", "format": "text" },
+                    "wordCount": { "label": "Words", "format": "number" },
+                    "text": { "label": "Transcript", "format": "text" },
+                    "likeCount": { "label": "Likes", "format": "number" },
+                    "commentCount": { "label": "Comments", "format": "number" },
+                    "postedAt": { "label": "Posted", "format": "date" },
+                    "url": { "label": "Reel", "format": "link" },
+                    "found": { "label": "Transcribed", "format": "boolean" },
+                    "reason": { "label": "Why not", "format": "text" },
+                    "rowType": { "label": "Row", "format": "text" }
+                }
+            }
+        }
+    }
+}
