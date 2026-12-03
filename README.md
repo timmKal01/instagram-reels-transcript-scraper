@@ -119,10 +119,10 @@ Pay per result, no subscription:
 
 | | Price |
 |---|---|
-| Each reel transcribed, with the AI breakdown, hook, timestamps and every option above | **$0.25** |
+| Each reel transcribed, with the AI breakdown, hook, timestamps and every option above | **$0.085** |
 | Each run, charged once when the first reel loads from Instagram | **$0.05** |
 
-Free: reels with no speech, photo posts, private or removed reels, links that aren't reels, runs with nothing to read, and runs that can't reach Instagram. For example, 20 reels in one run cost $5.05. Set a maximum cost per run in Apify and the Actor stops when it's reached.
+Free: reels with no speech, photo posts, private or removed reels, links that aren't reels, runs with nothing to read, and runs that can't reach Instagram. For example, 20 reels in one run cost $1.75. Set a maximum cost per run in Apify and the Actor stops when it's reached.
 
 ## Related
 

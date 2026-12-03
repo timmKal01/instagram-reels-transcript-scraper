@@ -30,3 +30,9 @@ Developer revenue is 80% of the price, minus these costs.
 - **Free tier:** about 8 hours of audio a day, 2,000 requests a day, and 20 requests a minute. When the limit is hit, the Actor waits up to 90 s, then gives that reel a free row.
 - **Pay-as-you-go:** upgrade if usage grows.
 - **The key:** the `GROQ_API_KEY` environment variable on the Actor (secret). Locally it's in `~/.groq/.env`.
+
+## Price cut (the user's decision, 2026-12-03)
+- **$0.085 per `reel-transcript` plus $0.05 per `run-start`**, live from 2026-12-03T08:47:51Z (a second pricing record; the first, $0.25 + $0.05, is kept as Apify requires).
+- **Why:** at $0.25 it was 17 times the leader's price, outside the top 100 for every Instagram transcript search, with no outside runs on day one. $0.085 sits just above afanasenko ($0.075, 654 users a month), the closest priced actor with real use. I had suggested splitting it ($0.02 transcript + $0.03 AI breakdown); the user chose one price.
+- **Developer share:** about 80% of $0.085 = $0.068, minus $0.003 to $0.005 cost, so about $0.064 a reel. The run fee (80% of $0.05 = $0.04) covers the cold first page through the proxy (about $0.017 measured in platform test `htb3hf3hFgwRSgCvJ`).
+- **Example:** 20 reels in one run cost the buyer $1.75 (was $5.05). Apify's $5 free credit now covers about 58 reels in one run.
