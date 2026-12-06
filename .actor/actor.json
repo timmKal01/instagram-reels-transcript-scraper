@@ -2,7 +2,7 @@
     "actorSpecification": 1,
     "name": "instagram-reels-transcript-scraper",
     "title": "Instagram Reels Transcript Scraper: Reels to Text",
-    "description": "Instagram Reels transcripts: paste reel links and get the spoken words as clean text, timestamps or SRT, plus the caption, account, likes, comments and date. Language detected automatically. Reels without speech are free.",
+    "description": "Instagram Reels transcripts: paste reel links or profiles and get the spoken words as clean text, timestamps or SRT, plus an AI breakdown, the caption, account, plays, likes and date. Language detected automatically. Reels without speech are free.",
     "version": "0.1",
     "meta": {
         "templateId": "custom-puppeteer"

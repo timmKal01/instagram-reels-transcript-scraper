@@ -13,6 +13,71 @@ export function parseReel(input) {
     return { shortcode: m[2], url: `https://www.instagram.com/${kind}/${m[2]}/` };
 }
 
+// First path parts on instagram.com that are pages, not accounts.
+const NOT_ACCOUNTS = new Set(['reel', 'reels', 'p', 'tv', 'explore', 'accounts', 'stories', 'direct', 'about', 'developer', 'legal',
+    'privacy', 'terms', 'web', 'api', 'graphql', 'challenge', 'emails', 'session', 'login', 'signup', 'oauth', 'static', 'www', 'instagram.com']);
+const HANDLE = /^[A-Za-z0-9._]{1,30}$/;
+
+/**
+ * A public profile from a handle ("hubermanlab", "@hubermanlab") or a profile link
+ * (https://www.instagram.com/hubermanlab/, .../hubermanlab/reels/, with or without ?igsh=), or null.
+ * Its URL is the profile's reels tab, which lists the newest reels.
+ */
+export function parseProfile(input) {
+    const s = String(input ?? '').trim();
+    if (!s) return null;
+    let name;
+    if (/^https?:\/\//i.test(s) || s.includes('/') || /instagram\.com|instagr\.am/i.test(s)) {
+        let u;
+        try { u = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`); } catch { return null; }
+        if (!/(^|\.)instagram\.com$/i.test(u.hostname)) return null;
+        const parts = u.pathname.split('/').filter(Boolean);
+        if (parts.length < 1 || parts.length > 2 || (parts[1] && parts[1].toLowerCase() !== 'reels')) return null;
+        name = parts[0];
+    } else {
+        name = s.replace(/^@/, '');
+    }
+    if (!HANDLE.test(name) || NOT_ACCOUNTS.has(name.toLowerCase())) return null;
+    const username = name.toLowerCase();
+    return { username, url: `https://www.instagram.com/${username}/reels/` };
+}
+
+/**
+ * The reels a profile's reels tab lists for logged-out visitors (up to 12, pinned ones first), in page order.
+ * @returns {{ found: boolean, reels: { shortcode: string, pinned: boolean, playCount: number|null }[] }}
+ *   found: the list was on the page (it can still be empty).
+ */
+export function profileReels(html) {
+    const reels = [];
+    let found = false;
+    for (const m of String(html ?? '').matchAll(/<script type="application\/json"[^>]*>([\s\S]*?)<\/script>/g)) {
+        if (!m[1].includes('polaris_clips_connection')) continue;
+        let json;
+        try { json = JSON.parse(m[1]); } catch { continue; }
+        const conn = walk(json, (o) => (o.polaris_clips_connection && typeof o.polaris_clips_connection === 'object' ? o.polaris_clips_connection : undefined));
+        if (!conn) continue;
+        found = true;
+        for (const e of conn.edges ?? []) {
+            const n = e?.node;
+            if (!n?.code || reels.some((r) => r.shortcode === n.code)) continue;
+            reels.push({
+                shortcode: n.code,
+                pinned: Array.isArray(n.clips_tab_pinned_user_ids) && n.clips_tab_pinned_user_ids.length > 0,
+                playCount: Number.isFinite(n.play_count) ? n.play_count : null,
+            });
+        }
+    }
+    return { found, reels };
+}
+
+/** "missing" when Instagram says the profile isn't available, "private" for a private account, else null. */
+export function profileState(html, title = '') {
+    const h = String(html ?? '');
+    if (/isn't available/i.test(title) || h.includes('PolarisErrorRoot')) return 'missing';
+    if (h.includes('"is_private":true')) return 'private';
+    return null;
+}
+
 function walk(node, visit, depth = 0) {
     if (!node || typeof node !== 'object' || depth > 60) return undefined;
     const hit = visit(node);

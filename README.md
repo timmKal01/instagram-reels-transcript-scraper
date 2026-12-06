@@ -1,11 +1,12 @@
 # Instagram Reels Transcript Scraper: Reels to Text
 
-Paste Instagram reel links and get what's said in each one as clean text, plus an AI breakdown of the reel: a short summary, the key points, topic tags, the call to action, the format and the hook. Timestamps, word-by-word timing, SRT subtitles and English translation are there when you need them. Each row also carries the reel's caption, account, likes, comments, hashtags and post date, and reels with no speech cost nothing.
+Paste Instagram reel links or profiles and get what's said in each reel as clean text, plus an AI breakdown of the reel: a short summary, the key points, topic tags, the call to action, the format and the hook. Timestamps, word-by-word timing, SRT subtitles and English translation are there when you need them. Each row also carries the reel's caption, account, likes, comments, hashtags and post date, and reels with no speech cost nothing.
 
 Built for creators and marketers studying what works in reels, repurposing reels into posts, threads and newsletters, and feeding transcripts to AI tools.
 
 ## What you get
 
+- **Whole profiles:** give a handle like `hubermanlab` and get its newest reels, up to 12 (what Instagram shows logged-out visitors), each with its play count and whether it's pinned.
 - **The spoken words as text:** `text` is the whole transcript; `segments` has each phrase with its start and end time in seconds. Turn on `includeSrt` for an SRT subtitle file.
 - **An AI breakdown of every reel (`analysis`):** a 2-sentence summary, 2 to 5 key points, topic tags, the call to action ("Comment MEMORY and I'll DM you the link"), the format (tutorial, tips, story, promo...) and the hook style (question, statistic, bold claim...). Included in the price; turn it off with `analyze: false`.
 - **The hook and pace:** `hook` is what's said in the first seconds, and `wordsPerMinute` is how fast it's said.
@@ -25,6 +26,16 @@ A few reels:
         "https://www.instagram.com/reel/DgYYtoZSGsM/",
         "https://www.instagram.com/reel/DZn_a_tsZDj/?igsh=abc123"
     ]
+}
+```
+
+The 5 newest reels of two accounts, skipping pinned reels:
+
+```json
+{
+    "profiles": ["hubermanlab", "https://www.instagram.com/garyvee/"],
+    "reelsPerProfile": 5,
+    "includePinned": false
 }
 ```
 
@@ -87,7 +98,7 @@ A reel without a transcript comes back free, with `found: false` and a `reason`,
 
 | Field | What it is |
 |---|---|
-| `rowType` | `transcript` for every reel; `error` for an input that isn't a reel link; `note` when a run has nothing to do |
+| `rowType` | `transcript` for every reel; `error` for an input that isn't a reel or profile, or a profile with no reels to read; `note` when a run has nothing to do |
 | `found` | `true` when the row has a transcript (charged), `false` when not (free, see `reason`) |
 | `text` | The whole transcript as one block of text |
 | `analysis` | The AI breakdown: `summary`, `keyPoints`, `topics`, `callToAction`, `format`, `hookStyle` (when `analyze` is on, the default) |
@@ -99,6 +110,7 @@ A reel without a transcript comes back free, with `found: false` and a `reason`,
 | `language`, `durationSeconds`, `wordCount` | The detected language, the audio length and the number of words |
 | `ownerUsername`, `ownerFullName`, `ownerVerified` | The account that posted the reel |
 | `caption`, `hashtags`, `mentions` | The caption, and the hashtags and accounts it mentions |
+| `profile`, `pinned`, `playCount` | For reels taken from a profile: the profile, whether the reel is pinned there, and its play count |
 | `postedAt`, `likeCount`, `commentCount`, `location` | When it was posted and how it's doing. `likeCount` is null when the account hides likes |
 | `thumbnailUrl`, `altText` | The cover image and Instagram's description of the video |
 
@@ -106,12 +118,12 @@ The run's totals are saved in the key-value store record `SUMMARY`.
 
 ## How it works
 
-The Actor opens each public reel page the way a logged-out visitor would, takes the reel's audio track, and transcribes it with Whisper large-v3 turbo, a speech-to-text model run by Groq. The AI breakdown comes from gpt-oss-120b, also run by Groq, reading only the transcript and caption. The audio and transcript are sent to Groq only for these two steps.
+The Actor opens each profile's reels tab and each public reel page the way a logged-out visitor would, takes the reel's audio track, and transcribes it with Whisper large-v3 turbo, a speech-to-text model run by Groq. The AI breakdown comes from gpt-oss-120b, also run by Groq, reading only the transcript and caption. The audio and transcript are sent to Groq only for these two steps.
 
 - **Public reels only.** Private accounts and reels Instagram hides from logged-out visitors get a free row.
 - **It's machine transcription.** It's accurate for clear speech, but names and slang can come out misspelled, and Instagram doesn't publish captions for reels to check against.
-- **View counts aren't included:** Instagram doesn't show them to logged-out visitors.
-- **Links only for now:** give reel links; whole profiles aren't supported yet.
+- **Up to 12 reels per profile:** Instagram shows logged-out visitors a profile's 12 newest reels, pinned ones first. Seeing more needs a login, which this Actor never uses. For older reels, paste their links.
+- **Play counts come with profile reels only:** a reel's own page doesn't show them to logged-out visitors, so reels given as links have no `playCount`.
 
 ## Pricing
 
@@ -122,7 +134,7 @@ Pay per result, no subscription:
 | Each reel transcribed, with the AI breakdown, hook, timestamps and every option above | **$0.085** |
 | Each run, charged once when the first reel loads from Instagram | **$0.05** |
 
-Free: reels with no speech, photo posts, private or removed reels, links that aren't reels, runs with nothing to read, and runs that can't reach Instagram. For example, 20 reels in one run cost $1.75. Set a maximum cost per run in Apify and the Actor stops when it's reached.
+Free: reading profiles, reels with no speech, photo posts, private or removed reels and profiles, links that aren't reels, runs with nothing to read, and runs that can't reach Instagram. For example, 20 reels in one run cost $1.75, and a profile's 12 newest reels cost $1.07. Set a maximum cost per run in Apify and the Actor stops when it's reached.
 
 ## Related
 

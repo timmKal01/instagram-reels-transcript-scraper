@@ -1,7 +1,7 @@
 import { Actor, log } from 'apify';
 import { PuppeteerCrawler } from 'crawlee';
 import { ProxyAgent } from 'undici';
-import { parseReel, findMedia, audioUrlFromDash, reelDetails, isNoSpeech, toSrt, hookFrom, wordsPerMinute } from './reel.js';
+import { parseReel, parseProfile, profileReels, profileState, findMedia, audioUrlFromDash, reelDetails, isNoSpeech, toSrt, hookFrom, wordsPerMinute } from './reel.js';
 import { transcribe, translateToEnglish, analyze, TranscriptionLimitError, MODEL, ANALYSIS_MODEL } from './groq.js';
 
 await Actor.init();
@@ -11,6 +11,8 @@ const EVENT_TRANSCRIPT = 'reel-transcript';
 const EVENT_RUN = 'run-start';
 const EXAMPLE_REELS = ['https://www.instagram.com/reel/DgYYtoZSGsM/'];
 const MAX_REELS = [100, 1000];
+// Instagram shows logged-out visitors the 12 newest reels of a profile; seeing more needs a login.
+const PROFILE_REELS_CAP = 12;
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024; // Groq's file limit
 // Blocked in the browser through CDP, which keeps the cache: after the first page, a reel costs about 0.2 MB of proxy traffic.
 const BLOCKED = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.svg', '.ico', '.mp4', '.m4a', '.woff', '.woff2', '.ttf', '.css', 'bytestart'];
@@ -27,11 +29,20 @@ function readInput(input) {
     if (!Number.isInteger(maxReels) || maxReels < 1 || maxReels > MAX_REELS[1]) return { error: `maxReels must be a whole number from 1 to ${MAX_REELS[1]}.` };
     const language = String(input.language ?? '').trim().toLowerCase();
     if (language && !/^[a-z]{2,3}$/.test(language)) return { error: 'language must be a language code like "en", "es" or "pt", or empty to detect it.' };
+    const reelsPerProfile = input.reelsPerProfile ?? PROFILE_REELS_CAP;
+    if (!Number.isInteger(reelsPerProfile) || reelsPerProfile < 1 || reelsPerProfile > PROFILE_REELS_CAP) {
+        return { error: `reelsPerProfile must be a whole number from 1 to ${PROFILE_REELS_CAP} (Instagram shows logged-out visitors a profile's ${PROFILE_REELS_CAP} newest reels).` };
+    }
     const entries = asList(input.reels);
+    const profiles = asList(input.profiles);
+    const usedExample = !entries.length && !profiles.length;
     return {
-        entries: entries.length ? entries : EXAMPLE_REELS,
-        usedExample: !entries.length,
+        entries: usedExample ? EXAMPLE_REELS : entries,
+        profiles,
+        usedExample,
         maxReels,
+        reelsPerProfile,
+        includePinned: input.includePinned !== false,
         language: language || null,
         analyze: input.analyze !== false,
         includeSegments: input.includeSegments !== false,
@@ -53,20 +64,51 @@ if (opt.error || !apiKey) {
 }
 if (opt.usedExample) log.info(`No reels given, so this run uses the example: ${EXAMPLE_REELS.join(', ')}.`);
 
-const summary = { reels: 0, transcripts: 0, noTranscript: 0, errors: 0, audioSeconds: 0, words: 0, stoppedBecause: null };
+const summary = { reels: 0, transcripts: 0, noTranscript: 0, errors: 0, profiles: 0, reelsFromProfiles: 0, audioSeconds: 0, words: 0, stoppedBecause: null };
 const requests = [];
+const profileRequests = [];
 const seen = new Set();
+const seenProfiles = new Set();
+let queuedReels = 0;
+
+/** Queues a reel unless it's already queued or maxReels is reached; false when the cap stopped it. */
+function queueReel(list, shortcode, url, userData) {
+    if (seen.has(shortcode)) return true;
+    if (queuedReels >= opt.maxReels) { summary.stoppedBecause = `maxReels (${opt.maxReels})`; return false; }
+    seen.add(shortcode);
+    queuedReels++;
+    list.push({ url, uniqueKey: shortcode, userData: { shortcode, ...userData } });
+    return true;
+}
+
+function queueProfile(profile, entry) {
+    if (seenProfiles.has(profile.username)) return;
+    seenProfiles.add(profile.username);
+    // One retry: a profile that doesn't load twice gets a free row rather than four slow tries.
+    profileRequests.push({ url: profile.url, uniqueKey: `profile:${profile.username}`, label: 'PROFILE', maxRetries: 1, userData: { username: profile.username, sourceInput: entry } });
+}
+
+async function skipRow(entry, error) {
+    summary.errors++;
+    await Actor.pushData({ rowType: 'error', title: `${entry}: skipped (not charged)`, sourceInput: entry, error, scrapedAt });
+}
+
 for (const entry of opt.entries) {
     const reel = parseReel(entry);
-    if (!reel) {
-        summary.errors++;
-        await Actor.pushData({ rowType: 'error', title: `${entry}: skipped (not charged)`, sourceInput: entry, error: 'Not an Instagram reel or video-post link. Use links like https://www.instagram.com/reel/ABC123xyz/.', scrapedAt });
+    if (reel) {
+        if (!queueReel(requests, reel.shortcode, reel.url, { sourceInput: entry })) break;
         continue;
     }
-    if (seen.has(reel.shortcode)) continue;
-    seen.add(reel.shortcode);
-    if (requests.length >= opt.maxReels) { summary.stoppedBecause = `maxReels (${opt.maxReels})`; break; }
-    requests.push({ url: reel.url, uniqueKey: reel.shortcode, userData: { shortcode: reel.shortcode, sourceInput: entry } });
+    const profile = parseProfile(entry);
+    if (profile) queueProfile(profile, entry);
+    else await skipRow(entry, 'Not an Instagram reel, video-post or profile link. Use links like https://www.instagram.com/reel/ABC123xyz/ or a profile like https://www.instagram.com/hubermanlab/.');
+}
+for (const entry of opt.profiles) {
+    const profile = parseProfile(entry);
+    const reel = profile ? null : parseReel(entry);
+    if (profile) queueProfile(profile, entry);
+    else if (reel) queueReel(requests, reel.shortcode, reel.url, { sourceInput: entry });
+    else await skipRow(entry, 'Not an Instagram profile. Use a handle like hubermanlab or @hubermanlab, or a link like https://www.instagram.com/hubermanlab/.');
 }
 
 async function proxyConfig() {
@@ -94,7 +136,48 @@ async function download(url, proxyUrl) {
 }
 
 const base = (request) => ({ rowType: 'transcript', url: request.url, shortcode: request.userData.shortcode });
-const tail = (request) => ({ sourceInput: request.userData.sourceInput, ...(opt.usedExample ? { exampleInput: true } : {}), scrapedAt });
+// Reels found through a profile also carry the profile, whether the reel is pinned there, and its play count.
+const fromProfile = ({ userData: u }) => (u.profile ? { profile: u.profile, pinned: u.pinned, playCount: u.playCount } : {});
+const tail = (request) => ({ ...fromProfile(request), sourceInput: request.userData.sourceInput, ...(opt.usedExample ? { exampleInput: true } : {}), scrapedAt });
+
+async function profileProblem(request, reason) {
+    summary.errors++;
+    const { username, sourceInput } = request.userData;
+    await Actor.pushData({ rowType: 'error', title: `@${username}: no reels read (not charged)`, profile: username, url: request.url, found: false, reason: `${reason} Not charged.`, sourceInput, scrapedAt });
+}
+
+/** A profile's reels tab: queue its newest reels (up to reelsPerProfile), or a free row saying why there are none. */
+async function handleProfile({ page, request, session }) {
+    const { username, sourceInput } = request.userData;
+    await page.waitForFunction(() => {
+        const h = document.documentElement.innerHTML;
+        return h.includes('polaris_clips_connection') || h.includes('PolarisErrorRoot') || location.pathname.startsWith('/accounts/login');
+    }, { timeout: 25_000, polling: 500 }).catch(() => {});
+    if (new URL(page.url()).pathname.startsWith('/accounts/login')) {
+        session?.retire();
+        throw new Error('Instagram showed a login page');
+    }
+    const html = await page.content();
+    const state = profileState(html, await page.title());
+    if (state === 'missing') return profileProblem(request, "Instagram says this profile isn't available: it doesn't exist, was renamed or was removed.");
+    const list = profileReels(html);
+    if (!list.found) {
+        if (state === 'private') return profileProblem(request, 'This account is private, so Instagram hides its reels from logged-out visitors.');
+        session?.markBad();
+        throw new Error("the profile's reels didn't load");
+    }
+    summary.profiles++;
+    const picked = list.reels.filter((r) => opt.includePinned || !r.pinned).slice(0, opt.reelsPerProfile);
+    if (!picked.length) {
+        return profileProblem(request, list.reels.length ? 'This profile only shows pinned reels, and includePinned is off.' : 'This profile has no reels that Instagram shows to logged-out visitors.');
+    }
+    const add = [];
+    for (const r of picked) {
+        if (!queueReel(add, r.shortcode, `https://www.instagram.com/reel/${r.shortcode}/`, { sourceInput, profile: username, pinned: r.pinned, playCount: r.playCount })) break;
+    }
+    summary.reelsFromProfiles += add.length;
+    if (add.length) await crawler.addRequests(add);
+}
 
 // The run fee is charged once, when the first reel page loads from Instagram, so a run that never
 // reaches Instagram (browser or proxy failure, every page blocked) costs nothing.
@@ -126,6 +209,7 @@ crawler = new PuppeteerCrawler({
         gotoOptions.waitUntil = 'domcontentloaded';
     }],
     async requestHandler({ page, request, session, proxyInfo }) {
+        if (request.label === 'PROFILE') return handleProfile({ page, request, session });
         const { shortcode } = request.userData;
         await page.waitForFunction(() => {
             const h = document.documentElement.innerHTML;
@@ -206,19 +290,23 @@ crawler = new PuppeteerCrawler({
         }
     },
     async failedRequestHandler({ request }, error) {
+        if (request.label === 'PROFILE') {
+            return profileProblem(request, `Couldn't read this profile's reels from Instagram (${error.message}); it may be private. Try it again later.`);
+        }
         summary.errors++;
         await Actor.pushData({ ...base(request), found: false, reason: `Couldn't read this reel from Instagram: ${error.message}. Not charged; try it again later.`, ...tail(request) });
     },
 });
 
-if (requests.length) await crawler.run(requests);
+if (requests.length || profileRequests.length) await crawler.run([...requests, ...profileRequests]);
 
 await Actor.setValue('SUMMARY', { ...summary, audioMinutes: Math.round(summary.audioSeconds / 6) / 10, scrapedAt });
-if (!requests.length && !summary.errors) {
-    await Actor.pushData({ rowType: 'note', title: 'No reels in this run (not charged)', note: 'Add reel links to "reels", like https://www.instagram.com/reel/ABC123xyz/.', scrapedAt });
+if (!requests.length && !profileRequests.length && !summary.errors) {
+    await Actor.pushData({ rowType: 'note', title: 'No reels in this run (not charged)', note: 'Add reel links to "reels", like https://www.instagram.com/reel/ABC123xyz/, or profiles to "profiles", like hubermanlab.', scrapedAt });
 }
 await Actor.setStatusMessage(
     `${summary.transcripts} transcript(s) from ${summary.reels} reel(s)`
+    + `${summary.profiles ? ` (${summary.reelsFromProfiles} found on ${summary.profiles} profile(s))` : ''}`
     + `${summary.noTranscript ? `; ${summary.noTranscript} without a transcript (free)` : ''}`
     + `${summary.errors ? `; ${summary.errors} problem(s), see the uncharged rows` : ''}`
     + `${summary.stoppedBecause ? `; stopped at ${summary.stoppedBecause}` : ''}.`,

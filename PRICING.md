@@ -36,3 +36,8 @@ Developer revenue is 80% of the price, minus these costs.
 - **Why:** at $0.25 it was 17 times the leader's price, outside the top 100 for every Instagram transcript search, with no outside runs on day one. $0.085 sits just above afanasenko ($0.075, 654 users a month), the closest priced actor with real use. I had suggested splitting it ($0.02 transcript + $0.03 AI breakdown); the user chose one price.
 - **Developer share:** about 80% of $0.085 = $0.068, minus $0.003 to $0.005 cost, so about $0.064 a reel. The run fee (80% of $0.05 = $0.04) covers the cold first page through the proxy (about $0.017 measured in platform test `htb3hf3hFgwRSgCvJ`).
 - **Example:** 20 reels in one run cost the buyer $1.75 (was $5.05). Apify's $5 free credit now covers about 58 reels in one run.
+
+## Profiles (2026-12-06)
+- **Reading a profile is free.** Its reels tab is about 120 to 150 KB through the residential proxy (about $0.001), and each reel taken from it is charged as a normal `reel-transcript`. No new event.
+- **A profile's 12 newest reels cost the buyer $1.07** ($0.05 + 12 x $0.085). Logged out, Instagram shows 12 reels per profile at most.
+- Local spike and tests: `growth/store-research/instagram-profile-spike-2026-12-06.md`.

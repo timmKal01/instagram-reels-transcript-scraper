@@ -7,8 +7,31 @@
             "title": "Reel links",
             "type": "array",
             "editor": "stringList",
-            "description": "Instagram reel or video-post links, one per line, like https://www.instagram.com/reel/ABC123xyz/. Share links with ?igsh= work too. Empty: the example reel is used.",
-            "prefill": ["https://www.instagram.com/reel/DgYYtoZSGsM/"]
+            "description": "Instagram reel or video-post links, one per line, like https://www.instagram.com/reel/ABC123xyz/. Share links with ?igsh= work too, and a profile link here is read like one in \"profiles\". Empty, with no profiles: the example reel is used.",
+            "prefill": [
+                "https://www.instagram.com/reel/DgYYtoZSGsM/"
+            ]
+        },
+        "profiles": {
+            "title": "Profiles (newest reels)",
+            "type": "array",
+            "editor": "stringList",
+            "description": "Instagram accounts to take reels from: handles like hubermanlab or @hubermanlab, or profile links like https://www.instagram.com/hubermanlab/. Instagram shows logged-out visitors the 12 newest reels of a profile, so each profile gives up to 12."
+        },
+        "reelsPerProfile": {
+            "title": "Reels per profile",
+            "type": "integer",
+            "editor": "number",
+            "description": "How many of each profile's newest reels to transcribe (1 to 12).",
+            "default": 12,
+            "minimum": 1,
+            "maximum": 12
+        },
+        "includePinned": {
+            "title": "Include pinned reels",
+            "type": "boolean",
+            "description": "Profiles list their pinned reels first, and those are often old. Turn this off to take only the newest unpinned reels.",
+            "default": true
         },
         "language": {
             "title": "Spoken language (optional)",
@@ -50,7 +73,7 @@
             "title": "Most reels per run",
             "type": "integer",
             "editor": "number",
-            "description": "Stops after this many reels (1 to 1000).",
+            "description": "Stops after this many reels in all (1 to 1000), counting reels taken from profiles.",
             "default": 100,
             "minimum": 1,
             "maximum": 1000

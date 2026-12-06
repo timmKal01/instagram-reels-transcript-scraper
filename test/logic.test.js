@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseReel, findMedia, audioUrlFromDash, reelDetails, isNoSpeech, toSrt, hookFrom, wordsPerMinute } from '../src/reel.js';
+import { parseReel, parseProfile, profileReels, profileState, findMedia, audioUrlFromDash, reelDetails, isNoSpeech, toSrt, hookFrom, wordsPerMinute } from '../src/reel.js';
 import { waitSeconds, cleanAnalysis } from '../src/groq.js';
 
 test('hook: the words of roughly the first 5 seconds, cut at the end of that sentence', () => {
@@ -91,4 +91,37 @@ test('rate-limit waits read from Groq headers', () => {
     assert.equal(waitSeconds(h({ 'x-ratelimit-reset-audio-seconds': '2m59.5s' })), 179.5);
     assert.equal(waitSeconds(h({ 'x-ratelimit-reset-requests': '7.66s' })), 7.66);
     assert.equal(waitSeconds(h({})), 10);
+});
+
+test('profiles from handles and profile links; reel links and other pages are not profiles', () => {
+    const want = { username: 'hubermanlab', url: 'https://www.instagram.com/hubermanlab/reels/' };
+    for (const s of ['hubermanlab', '@hubermanlab', ' HubermanLab ', 'https://www.instagram.com/hubermanlab/', 'instagram.com/hubermanlab',
+        'https://instagram.com/hubermanlab/reels/', 'https://www.instagram.com/hubermanlab/?igsh=abc123', 'https://m.instagram.com/hubermanlab']) {
+        assert.deepEqual(parseProfile(s), want, s);
+    }
+    assert.deepEqual(parseProfile('@nat.geo_1'), { username: 'nat.geo_1', url: 'https://www.instagram.com/nat.geo_1/reels/' });
+    for (const s of ['', '@', 'https://www.instagram.com/reel/DgYYtoZSGsM/', 'https://www.instagram.com/hubermanlab/reel/DgYYtoZSGsM/',
+        'https://www.instagram.com/p/CxYz12345/', 'https://www.instagram.com/explore/', 'https://www.instagram.com/', 'instagram.com',
+        'https://www.instagram.com/hubermanlab/tagged/', 'https://www.youtube.com/@hubermanlab', 'two words', 'a'.repeat(31), 'reels']) {
+        assert.equal(parseProfile(s), null, s);
+    }
+});
+
+test('a profile page: its reels in order, pinned ones marked, play counts kept', () => {
+    const node = (code, plays, pinned = []) => ({ node: { code, play_count: plays, clips_tab_pinned_user_ids: pinned, product_type: 'clips' } });
+    const html = page({ require: [['x', { data: { user: { polaris_clips_connection: { edges: [node('OLDPINNED1', 2315237, ['4293712500']), node('NEWEST0001', 466595), node('NEWEST0001', 1), node('SECOND0002', null)] } } } }]] });
+    assert.deepEqual(profileReels(html), { found: true, reels: [
+        { shortcode: 'OLDPINNED1', pinned: true, playCount: 2315237 },
+        { shortcode: 'NEWEST0001', pinned: false, playCount: 466595 },
+        { shortcode: 'SECOND0002', pinned: false, playCount: null },
+    ] });
+    assert.deepEqual(profileReels(page({ polaris_clips_connection: { edges: [] } })), { found: true, reels: [] });
+    assert.deepEqual(profileReels('<html>nothing</html>'), { found: false, reels: [] });
+});
+
+test('missing and private profiles told apart', () => {
+    assert.equal(profileState('<html></html>', "Profile isn't available • Instagram"), 'missing');
+    assert.equal(profileState('<div id="PolarisErrorRoot"></div>', 'Instagram'), 'missing');
+    assert.equal(profileState('{"is_private":true}', 'Someone (@someone)'), 'private');
+    assert.equal(profileState('{"polaris_clips_connection":{}}', 'Andrew Huberman (@hubermanlab)'), null);
 });

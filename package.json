@@ -2,7 +2,7 @@
     "name": "instagram-reels-transcript-scraper",
     "version": "0.1.0",
     "type": "module",
-    "description": "Instagram Reels transcripts: paste reel links and get the spoken words as text, timestamps or SRT, plus the reel's caption, author, likes and date.",
+    "description": "Instagram Reels transcripts: paste reel links or profiles and get the spoken words as text, timestamps or SRT, plus the reel's caption, author, plays, likes and date.",
     "engines": {
         "node": ">=22.12.0"
     },
