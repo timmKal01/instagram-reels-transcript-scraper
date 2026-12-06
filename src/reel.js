@@ -70,6 +70,38 @@ export function profileReels(html) {
     return { found, reels };
 }
 
+const count = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : null);
+
+/**
+ * A reel from one row of another Actor's dataset (Apify's Instagram Scraper, Instagram Reel Scraper and similar):
+ * the shortcode from shortCode/shortcode/code or a post link in url/postUrl/reelUrl. Rows typed as photos or
+ * carousels come back with notVideo, so they can be skipped without opening them. Null when the row has no reel.
+ * @returns {{ shortcode: string, url: string, notVideo: boolean, playCount: number|null, profile: string|null } | null}
+ */
+export function reelFromDatasetItem(item) {
+    if (!item || typeof item !== 'object') return null;
+    let link = null;
+    for (const u of [item.url, item.postUrl, item.reelUrl, item.link]) {
+        if (typeof u === 'string' && (link = parseReel(u))) break;
+    }
+    const code = [item.shortCode, item.shortcode, item.code].find((c) => typeof c === 'string' && /^[A-Za-z0-9_-]{5,60}$/.test(c));
+    const shortcode = code ?? link?.shortcode;
+    if (!shortcode) return null;
+    const type = String(item.type ?? item.mediaType ?? '').toLowerCase();
+    const product = String(item.productType ?? item.product_type ?? '').toLowerCase();
+    const flag = item.isVideo ?? item.is_video;
+    const video = product === 'clips' || /video/.test(type) || flag === true || Boolean(item.videoUrl);
+    const typed = Boolean(type || product) || typeof flag === 'boolean';
+    return {
+        shortcode,
+        // Reels and videos open as /reel/ pages; a row with no type keeps the kind of link it gave.
+        url: video || !link || link.shortcode !== shortcode ? `https://www.instagram.com/reel/${shortcode}/` : link.url,
+        notVideo: typed && !video,
+        playCount: count(item.videoPlayCount ?? item.playCount ?? item.videoViewCount ?? item.plays),
+        profile: typeof item.ownerUsername === 'string' ? item.ownerUsername : null,
+    };
+}
+
 /** "missing" when Instagram says the profile isn't available, "private" for a private account, else null. */
 export function profileState(html, title = '') {
     const h = String(html ?? '');

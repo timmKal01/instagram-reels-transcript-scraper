@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseReel, parseProfile, profileReels, profileState, findMedia, audioUrlFromDash, reelDetails, isNoSpeech, toSrt, hookFrom, wordsPerMinute } from '../src/reel.js';
+import { parseReel, parseProfile, profileReels, profileState, reelFromDatasetItem, findMedia, audioUrlFromDash, reelDetails, isNoSpeech, toSrt, hookFrom, wordsPerMinute } from '../src/reel.js';
 import { waitSeconds, cleanAnalysis } from '../src/groq.js';
 
 test('hook: the words of roughly the first 5 seconds, cut at the end of that sentence', () => {
@@ -124,4 +124,18 @@ test('missing and private profiles told apart', () => {
     assert.equal(profileState('<div id="PolarisErrorRoot"></div>', 'Instagram'), 'missing');
     assert.equal(profileState('{"is_private":true}', 'Someone (@someone)'), 'private');
     assert.equal(profileState('{"polaris_clips_connection":{}}', 'Andrew Huberman (@hubermanlab)'), null);
+});
+
+test('dataset rows: reels from Instagram scraper results, photos marked, plays and account kept', () => {
+    // Shapes of Apify's Instagram Scraper / Reel Scraper rows (fields trimmed).
+    assert.deepEqual(reelFromDatasetItem({ type: 'Video', productType: 'clips', shortCode: 'DglkR-Zu85O', url: 'https://www.instagram.com/p/DglkR-Zu85O/', videoPlayCount: 78540, ownerUsername: 'garyvee' }),
+        { shortcode: 'DglkR-Zu85O', url: 'https://www.instagram.com/reel/DglkR-Zu85O/', notVideo: false, playCount: 78540, profile: 'garyvee' });
+    assert.equal(reelFromDatasetItem({ type: 'Image', shortCode: 'CxYz12345', url: 'https://www.instagram.com/p/CxYz12345/' }).notVideo, true);
+    assert.equal(reelFromDatasetItem({ type: 'Sidecar', shortCode: 'CxYz12346' }).notVideo, true);
+    assert.equal(reelFromDatasetItem({ type: 'Video', productType: 'feed', code: 'CxYz12347', videoViewCount: '12' }).playCount, 12);
+    // Only a link: the reel is taken from it, with no type to judge by.
+    assert.deepEqual(reelFromDatasetItem({ url: 'https://www.instagram.com/reel/DgOeKHZN_xd/?igsh=x' }),
+        { shortcode: 'DgOeKHZN_xd', url: 'https://www.instagram.com/reel/DgOeKHZN_xd/', notVideo: false, playCount: null, profile: null });
+    assert.deepEqual(reelFromDatasetItem({ postUrl: 'https://www.instagram.com/p/CxYz12348/' }).url, 'https://www.instagram.com/p/CxYz12348/');
+    for (const row of [null, {}, { foo: 'bar' }, { url: 'https://www.instagram.com/hubermanlab/' }, { shortCode: 'bad code!' }]) assert.equal(reelFromDatasetItem(row), null, JSON.stringify(row));
 });

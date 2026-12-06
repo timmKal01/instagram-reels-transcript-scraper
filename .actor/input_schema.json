@@ -16,7 +16,7 @@
             "title": "Profiles (newest reels)",
             "type": "array",
             "editor": "stringList",
-            "description": "Instagram accounts to take reels from: handles like hubermanlab or @hubermanlab, or profile links like https://www.instagram.com/hubermanlab/. Instagram shows logged-out visitors the 12 newest reels of a profile, so each profile gives up to 12."
+            "description": "Instagram accounts to take reels from: handles like hubermanlab or @hubermanlab, or profile links like https://www.instagram.com/hubermanlab/. Instagram shows logged-out visitors the 12 newest reels of a profile, so each profile gives up to 12. For more, use a scraper run's dataset below."
         },
         "reelsPerProfile": {
             "title": "Reels per profile",
@@ -32,6 +32,29 @@
             "type": "boolean",
             "description": "Profiles list their pinned reels first, and those are often old. Turn this off to take only the newest unpinned reels.",
             "default": true
+        },
+        "datasetId": {
+            "title": "Reels from a scraper run (dataset ID)",
+            "type": "string",
+            "editor": "textfield",
+            "resourceType": "dataset",
+            "resourcePermissions": [
+                "READ"
+            ],
+            "description": "The dataset of an Instagram scraper run, such as Apify's Instagram Scraper or Instagram Reel Scraper (open the run, then Storage > Dataset to copy the ID). Use it for more than 12 reels per profile: let that scraper list the posts, and every video in its results is transcribed here, up to \"Most reels per run\". Photo and carousel rows are skipped for free."
+        },
+        "onlyNewReels": {
+            "title": "Only reels not done before",
+            "type": "boolean",
+            "editor": "checkbox",
+            "description": "For scheduled runs: skip reels that an earlier run already transcribed (or found had no speech), so each run brings only new ones. Skipped reels aren't opened or charged. With profiles, it looks at each profile's newest reels (\"Reels per profile\") and transcribes the ones not done yet. The list is kept in the key-value store \"instagram-reels-transcript-seen\" in your Apify account; delete it to start over.",
+            "default": false
+        },
+        "seenListName": {
+            "title": "Name of the \"done before\" list",
+            "type": "string",
+            "editor": "textfield",
+            "description": "Used with \"Only reels not done before\". Give each client or project its own name, e.g. \"client-acme\", to keep a separate list for each; leave empty for one list for everything. Lowercase letters, digits and hyphens, 3 to 63 characters."
         },
         "language": {
             "title": "Spoken language (optional)",

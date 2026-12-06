@@ -1,7 +1,7 @@
 import { Actor, log } from 'apify';
 import { PuppeteerCrawler } from 'crawlee';
 import { ProxyAgent } from 'undici';
-import { parseReel, parseProfile, profileReels, profileState, findMedia, audioUrlFromDash, reelDetails, isNoSpeech, toSrt, hookFrom, wordsPerMinute } from './reel.js';
+import { parseReel, parseProfile, profileReels, profileState, reelFromDatasetItem, findMedia, audioUrlFromDash, reelDetails, isNoSpeech, toSrt, hookFrom, wordsPerMinute } from './reel.js';
 import { transcribe, translateToEnglish, analyze, TranscriptionLimitError, MODEL, ANALYSIS_MODEL } from './groq.js';
 
 await Actor.init();
@@ -13,6 +13,11 @@ const EXAMPLE_REELS = ['https://www.instagram.com/reel/DgYYtoZSGsM/'];
 const MAX_REELS = [100, 1000];
 // Instagram shows logged-out visitors the 12 newest reels of a profile; seeing more needs a login.
 const PROFILE_REELS_CAP = 12;
+// "Only new reels": what earlier runs settled is kept in the buyer's own named key-value store (one per list name).
+const SEEN_STORE = 'instagram-reels-transcript-seen';
+const SEEN_KEY = 'reels';
+const SEEN_LIMIT = 50_000;
+const DATASET_PAGE = 1000;
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024; // Groq's file limit
 // Blocked in the browser through CDP, which keeps the cache: after the first page, a reel costs about 0.2 MB of proxy traffic.
 const BLOCKED = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.svg', '.ico', '.mp4', '.m4a', '.woff', '.woff2', '.ttf', '.css', 'bytestart'];
@@ -33,12 +38,20 @@ function readInput(input) {
     if (!Number.isInteger(reelsPerProfile) || reelsPerProfile < 1 || reelsPerProfile > PROFILE_REELS_CAP) {
         return { error: `reelsPerProfile must be a whole number from 1 to ${PROFILE_REELS_CAP} (Instagram shows logged-out visitors a profile's ${PROFILE_REELS_CAP} newest reels).` };
     }
+    const datasetId = typeof input.datasetId === 'string' ? input.datasetId.trim() : '';
+    const seenListName = typeof input.seenListName === 'string' ? input.seenListName.trim() : '';
+    if (seenListName && !/^[a-z0-9](?:[a-z0-9-]{1,61})[a-z0-9]$/.test(seenListName)) {
+        return { error: `"${seenListName}" can't be a list name. Use 3 to 63 lowercase letters, digits and hyphens, e.g. "client-acme".` };
+    }
     const entries = asList(input.reels);
     const profiles = asList(input.profiles);
-    const usedExample = !entries.length && !profiles.length;
+    const usedExample = !entries.length && !profiles.length && !datasetId;
     return {
         entries: usedExample ? EXAMPLE_REELS : entries,
         profiles,
+        datasetId: datasetId || null,
+        onlyNew: input.onlyNewReels === true,
+        seenListName: seenListName || null,
         usedExample,
         maxReels,
         reelsPerProfile,
@@ -64,7 +77,29 @@ if (opt.error || !apiKey) {
 }
 if (opt.usedExample) log.info(`No reels given, so this run uses the example: ${EXAMPLE_REELS.join(', ')}.`);
 
-const summary = { reels: 0, transcripts: 0, noTranscript: 0, errors: 0, profiles: 0, reelsFromProfiles: 0, audioSeconds: 0, words: 0, stoppedBecause: null };
+const summary = {
+    reels: 0, transcripts: 0, noTranscript: 0, errors: 0, profiles: 0, reelsFromProfiles: 0,
+    datasetRowsRead: 0, reelsFromDataset: 0, datasetRowsNotVideo: 0, datasetRowsWithoutReel: 0,
+    skippedAsSeen: 0, audioSeconds: 0, words: 0, stoppedBecause: null,
+};
+
+// Reels an earlier run settled (transcribed, or found to have no speech or no video) are skipped before they're
+// opened, so they cost nothing. Reels that failed or were hidden are not remembered, so a later run tries them again.
+const seenStore = opt.onlyNew ? await Actor.openKeyValueStore(opt.seenListName || SEEN_STORE) : null;
+const seenBefore = new Set(seenStore ? (await seenStore.getValue(SEEN_KEY)) ?? [] : []);
+const settled = [];
+let savedSettled = 0;
+async function saveSeen(force = false) {
+    if (!seenStore || settled.length === savedSettled || (!force && settled.length - savedSettled < 20)) return;
+    const n = settled.length;
+    await seenStore.setValue(SEEN_KEY, [...seenBefore, ...settled.slice(0, n)].slice(-SEEN_LIMIT));
+    savedSettled = n;
+}
+async function settle(shortcode) {
+    if (!seenStore || seenBefore.has(shortcode) || settled.includes(shortcode)) return;
+    settled.push(shortcode);
+    await saveSeen();
+}
 const requests = [];
 const profileRequests = [];
 const seen = new Set();
@@ -74,6 +109,7 @@ let queuedReels = 0;
 /** Queues a reel unless it's already queued or maxReels is reached; false when the cap stopped it. */
 function queueReel(list, shortcode, url, userData) {
     if (seen.has(shortcode)) return true;
+    if (seenBefore.has(shortcode)) { seen.add(shortcode); summary.skippedAsSeen++; return true; }
     if (queuedReels >= opt.maxReels) { summary.stoppedBecause = `maxReels (${opt.maxReels})`; return false; }
     seen.add(shortcode);
     queuedReels++;
@@ -111,6 +147,42 @@ for (const entry of opt.profiles) {
     else await skipRow(entry, 'Not an Instagram profile. Use a handle like hubermanlab or @hubermanlab, or a link like https://www.instagram.com/hubermanlab/.');
 }
 
+/**
+ * Reels from another Actor's dataset (e.g. Apify's Instagram Scraper), read page by page until maxReels is queued.
+ * This is the way to more than 12 reels a profile: that scraper lists the posts, and each reel page here still
+ * loads logged out. Photo rows are skipped without being opened; a dataset that can't be read gets a free row.
+ */
+async function queueDataset(datasetId) {
+    const client = Actor.apifyClient.dataset(datasetId);
+    const sourceInput = `dataset ${datasetId}`;
+    for (let offset = 0; ;) {
+        let page;
+        try {
+            page = await client.listItems({ offset, limit: DATASET_PAGE, clean: true });
+        } catch (err) {
+            const hint = Actor.isAtHome() ? '' : ' Locally this needs an Apify token.';
+            return skipRow(sourceInput, `Couldn't read this dataset: ${err.message}. Check the ID (open the scraper's run, then Storage > Dataset).${hint}`);
+        }
+        for (const item of page.items) {
+            summary.datasetRowsRead++;
+            const r = reelFromDatasetItem(item);
+            if (!r) { summary.datasetRowsWithoutReel++; continue; }
+            if (r.notVideo) { summary.datasetRowsNotVideo++; continue; }
+            const before = queuedReels;
+            const extra = { datasetId, ...(r.profile ? { profile: r.profile } : {}), ...(r.playCount !== null ? { playCount: r.playCount } : {}) };
+            if (!queueReel(requests, r.shortcode, r.url, { sourceInput, extra })) return;
+            summary.reelsFromDataset += queuedReels - before;
+        }
+        offset += page.items.length;
+        if (!page.items.length || offset >= page.total) break;
+    }
+    if (!summary.reelsFromDataset && !summary.skippedAsSeen) {
+        await skipRow(sourceInput, `No reels found in this dataset (${summary.datasetRowsRead} rows read: ${summary.datasetRowsNotVideo} photo or carousel posts, `
+            + `${summary.datasetRowsWithoutReel} without a post link). Use the results of an Instagram post, reel or profile scraper.`);
+    }
+}
+if (opt.datasetId && queuedReels < opt.maxReels) await queueDataset(opt.datasetId);
+
 async function proxyConfig() {
     try {
         return (await Actor.createProxyConfiguration({ groups: ['RESIDENTIAL'], countryCode: 'US' })) ?? undefined;
@@ -136,9 +208,9 @@ async function download(url, proxyUrl) {
 }
 
 const base = (request) => ({ rowType: 'transcript', url: request.url, shortcode: request.userData.shortcode });
-// Reels found through a profile also carry the profile, whether the reel is pinned there, and its play count.
-const fromProfile = ({ userData: u }) => (u.profile ? { profile: u.profile, pinned: u.pinned, playCount: u.playCount } : {});
-const tail = (request) => ({ ...fromProfile(request), sourceInput: request.userData.sourceInput, ...(opt.usedExample ? { exampleInput: true } : {}), scrapedAt });
+// Reels found through a profile also carry the profile, whether the reel is pinned there and its play count; reels from
+// a dataset carry the dataset ID and what that row said (account, plays).
+const tail = (request) => ({ ...(request.userData.extra ?? {}), sourceInput: request.userData.sourceInput, ...(opt.usedExample ? { exampleInput: true } : {}), scrapedAt });
 
 async function profileProblem(request, reason) {
     summary.errors++;
@@ -173,7 +245,7 @@ async function handleProfile({ page, request, session }) {
     }
     const add = [];
     for (const r of picked) {
-        if (!queueReel(add, r.shortcode, `https://www.instagram.com/reel/${r.shortcode}/`, { sourceInput, profile: username, pinned: r.pinned, playCount: r.playCount })) break;
+        if (!queueReel(add, r.shortcode, `https://www.instagram.com/reel/${r.shortcode}/`, { sourceInput, extra: { profile: username, pinned: r.pinned, playCount: r.playCount } })) break;
     }
     summary.reelsFromProfiles += add.length;
     if (add.length) await crawler.addRequests(add);
@@ -232,8 +304,8 @@ crawler = new PuppeteerCrawler({
         summary.reels++;
         if (found.gated) return pushFree(request, "Instagram doesn't show this reel to logged-out visitors (a private account, or an age or region limit).");
         const details = reelDetails(found.media);
-        if (!details.isVideo) return pushFree(request, 'This post is a photo, not a video, so there is nothing to transcribe.', details);
-        if (!details.hasAudio) return pushFree(request, 'This reel has no sound, so there is nothing to transcribe.', details);
+        if (!details.isVideo) { await settle(shortcode); return pushFree(request, 'This post is a photo, not a video, so there is nothing to transcribe.', details); }
+        if (!details.hasAudio) { await settle(shortcode); return pushFree(request, 'This reel has no sound, so there is nothing to transcribe.', details); }
         const audioUrl = audioUrlFromDash(found.media.video_dash_manifest) ?? found.media.video_versions?.[0]?.url;
         if (!audioUrl) return pushFree(request, "Instagram didn't give a playable file for this reel.", details);
 
@@ -245,7 +317,10 @@ crawler = new PuppeteerCrawler({
             if (err instanceof TranscriptionLimitError) return pushFree(request, 'The speech-to-text service reached its limit for now; run this reel again later.', details);
             throw err;
         }
-        if (isNoSpeech(t.text)) return pushFree(request, 'No speech in this reel (music or silence), so there is no transcript.', { ...details, durationSeconds: t.duration });
+        if (isNoSpeech(t.text)) {
+            await settle(shortcode);
+            return pushFree(request, 'No speech in this reel (music or silence), so there is no transcript.', { ...details, durationSeconds: t.duration });
+        }
 
         const wordCount = t.text.split(/\s+/).filter(Boolean).length;
         const extras = {};
@@ -281,6 +356,8 @@ crawler = new PuppeteerCrawler({
             ...tail(request),
         };
         const result = await Actor.pushData(row, EVENT_TRANSCRIPT);
+        // Remembered only once delivered: a row held back by the buyer's spending limit is tried again next time.
+        if (!(result?.eventChargeLimitReached && !result?.chargedCount)) await settle(shortcode);
         summary.transcripts++;
         summary.words += wordCount;
         summary.audioSeconds += t.duration ?? 0;
@@ -299,14 +376,19 @@ crawler = new PuppeteerCrawler({
 });
 
 if (requests.length || profileRequests.length) await crawler.run([...requests, ...profileRequests]);
+await saveSeen(true);
 
 await Actor.setValue('SUMMARY', { ...summary, audioMinutes: Math.round(summary.audioSeconds / 6) / 10, scrapedAt });
-if (!requests.length && !profileRequests.length && !summary.errors) {
+if (opt.onlyNew && summary.skippedAsSeen && !summary.reels && !summary.errors) {
+    await Actor.pushData({ rowType: 'note', title: 'No new reels (not charged)', note: `All ${summary.skippedAsSeen} reel(s) found were transcribed or checked by an earlier run, so nothing was opened or charged.`, seenList: opt.seenListName || SEEN_STORE, scrapedAt });
+} else if (!requests.length && !profileRequests.length && !summary.errors) {
     await Actor.pushData({ rowType: 'note', title: 'No reels in this run (not charged)', note: 'Add reel links to "reels", like https://www.instagram.com/reel/ABC123xyz/, or profiles to "profiles", like hubermanlab.', scrapedAt });
 }
 await Actor.setStatusMessage(
     `${summary.transcripts} transcript(s) from ${summary.reels} reel(s)`
     + `${summary.profiles ? ` (${summary.reelsFromProfiles} found on ${summary.profiles} profile(s))` : ''}`
+    + `${summary.reelsFromDataset ? ` (${summary.reelsFromDataset} from the dataset)` : ''}`
+    + `${summary.skippedAsSeen ? `; ${summary.skippedAsSeen} skipped as done before` : ''}`
     + `${summary.noTranscript ? `; ${summary.noTranscript} without a transcript (free)` : ''}`
     + `${summary.errors ? `; ${summary.errors} problem(s), see the uncharged rows` : ''}`
     + `${summary.stoppedBecause ? `; stopped at ${summary.stoppedBecause}` : ''}.`,
