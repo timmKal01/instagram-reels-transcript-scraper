@@ -1,4 +1,4 @@
-# Instagram Reels Transcript Scraper: Reels to Text
+# Instagram Reels Transcript Scraper | $9 per 1,000
 
 Paste Instagram reel links or profiles and get what's said in each reel as clean text, plus an AI breakdown of the reel: a short summary, the key points, topic tags, the call to action, the format and the hook. Timestamps, word-by-word timing, SRT subtitles and English translation are there when you need them. Each row also carries the reel's caption, account, likes, comments, hashtags and post date, and reels with no speech cost nothing.
 
@@ -154,10 +154,10 @@ Pay per result, no subscription:
 
 | | Price |
 |---|---|
-| Each reel transcribed, with the AI breakdown, hook, timestamps and every option above | **$0.085** |
-| Each run, charged once when the first reel loads from Instagram | **$0.05** |
+| Each reel transcribed, with the AI breakdown, hook, timestamps and every option above | **$0.009** ($9 per 1,000) |
+| Each run, charged once when the first reel loads from Instagram | $0.01 |
 
-Free: reading profiles and datasets, reels skipped as done before, reels with no speech, photo posts, private or removed reels and profiles, links that aren't reels, runs with nothing to read, and runs that can't reach Instagram. For example, 20 reels in one run cost $1.75, and a profile's 12 newest reels cost $1.07. Set a maximum cost per run in Apify and the Actor stops when it's reached.
+Free: reading profiles and datasets, reels skipped as done before, reels with no speech, photo posts, private or removed reels and profiles, links that aren't reels, runs with nothing to read, and runs that can't reach Instagram. For example, 20 reels in one run cost $0.19, a profile's 12 newest reels cost $0.118, and 1,000 reels in one run cost $9.01. Apify's free plan includes $5 of usage a month, which covers about 550 reels. Set a maximum cost per run in Apify and the Actor stops when it's reached.
 
 ## Related
 

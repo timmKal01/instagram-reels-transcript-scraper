@@ -41,3 +41,12 @@ Developer revenue is 80% of the price, minus these costs.
 - **Reading a profile is free.** Its reels tab is about 120 to 150 KB through the residential proxy (about $0.001), and each reel taken from it is charged as a normal `reel-transcript`. No new event.
 - **A profile's 12 newest reels cost the buyer $1.07** ($0.05 + 12 x $0.085). Logged out, Instagram shows 12 reels per profile at most.
 - Local spike and tests: `growth/store-research/instagram-profile-spike-2026-12-06.md`.
+
+## Price cut to $9 per 1,000 (the user's decision, 2026-12-24)
+- **$0.009 per `reel-transcript`** (now the primary event) **plus $0.01 per `run-start`**, AI breakdown still included. The title states it: "Instagram Reels Transcript Scraper | $9 per 1,000".
+- **Why:** the 2026-12-24 diagnosis (`growth/store-research/traction-diagnosis-2026-12-24.md`). YouTube Transcript took off as the cheapest actor in a big market with the price in its title. At $0.085 + $0.05 this actor was the most expensive in the top 10 for "instagram transcript" (8.5x the median), and the Dec 21 checkpoint missed (2 free-plan users).
+- **Against the leaders:** steadyfetch $0.015 a reel (4,675 users a month), tubetext $0.01 (2,697). Ours is cheaper per reel; with the run fee it ties tubetext at 10 reels a run and is cheaper above that. Two small actors are cheaper still (apple_yang about $0.0055, scrape-lads $0.0015 + $0.003 a run); matching them would leave about a tenth of a cent a reel.
+- **Measured platform cost (the owner's 4 successful test runs, 2048 MB):** $0.0046 to $0.0288 a run. Residential proxy is most of it: 1 to 3 MB a run (the cold first page), about $0.008 to $0.025; compute about $0.0025 a run (0.013 to 0.015 CU). A warm extra reel adds about $0.003 including Groq.
+- **Developer share:** 80% of $0.009 = $0.0072 minus about $0.003, so about $0.004 a reel. The run fee (80% of $0.01 = $0.008) covers about half of a run's fixed cost, so a 1-reel run roughly breaks even and 2+ reels are profitable.
+- **Examples:** 20 reels in one run $0.19 (was $1.75); a profile's 12 newest reels $0.118 (was $1.07); Apify's $5 free credit covers about 550 reels (was 58).
+- **Groq limits matter more now:** the free tier allows about 2,000 requests a day. If volume grows past that, upgrade Groq to pay-as-you-go (about $0.0007 a minute of audio, already in the cost above).
