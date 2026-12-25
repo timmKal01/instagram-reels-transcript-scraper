@@ -1,14 +1,18 @@
-// Speech-to-text through Groq's Whisper API (OpenAI-compatible). The key comes from the GROQ_API_KEY environment variable.
+// Groq: Whisper (the backup speech-to-text, and translation into English) and the AI breakdown.
+// The key comes from the GROQ_API_KEY environment variable.
 
 export const MODEL = 'whisper-large-v3-turbo';
 export const TRANSLATION_MODEL = 'whisper-large-v3'; // Groq's translations endpoint takes only this one
-export const ANALYSIS_MODEL = 'openai/gpt-oss-120b';
+// The AI breakdown's models, best first. Groq limits each one separately (100 requests a day on the free tier).
+export const ANALYSIS_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'];
 const ENDPOINT = 'https://api.groq.com/openai/v1/audio/transcriptions';
 const TRANSLATIONS = 'https://api.groq.com/openai/v1/audio/translations';
 const CHAT = 'https://api.groq.com/openai/v1/chat/completions';
 
-/** Groq's rate limit stayed in force longer than this run can wait. */
-export class TranscriptionLimitError extends Error {}
+/** Groq's rate limit stays in force longer than this run can wait. `waitMs` is how long it lasts, when known. */
+export class TranscriptionLimitError extends Error {
+    constructor(message, waitMs = 0) { super(message); this.waitMs = waitMs; }
+}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -25,9 +29,9 @@ export function waitSeconds(headers) {
 const r2 = (n) => Math.round(n * 100) / 100;
 
 /** POSTs to Groq, waiting out rate limits (up to maxWaitMs in all) and retrying server errors. Returns the JSON answer. */
-async function post(url, { apiKey, makeBody, json = false, maxWaitMs = 90_000, label }) {
+async function post(url, { apiKey, makeBody, json = false, maxWaitMs = 90_000, maxTries = 6, label }) {
     let waited = 0;
-    for (let attempt = 1; attempt <= 6; attempt++) {
+    for (let attempt = 1; attempt <= maxTries; attempt++) {
         let res;
         try {
             res = await fetch(url, {
@@ -37,7 +41,7 @@ async function post(url, { apiKey, makeBody, json = false, maxWaitMs = 90_000, l
                 signal: AbortSignal.timeout(120_000),
             });
         } catch (err) {
-            if (attempt === 6) throw new Error(`${label} request failed: ${err.message}`);
+            if (attempt === maxTries) throw new Error(`${label} request failed: ${err.message}`);
             await sleep(2000 * attempt);
             continue;
         }
@@ -45,12 +49,12 @@ async function post(url, { apiKey, makeBody, json = false, maxWaitMs = 90_000, l
         const body = await res.text().catch(() => '');
         if (res.status === 429) {
             const ms = Math.ceil(waitSeconds(res.headers) * 1000) + 500;
-            if (waited + ms > maxWaitMs) throw new TranscriptionLimitError(`The ${label} service is at its rate limit`);
+            if (waited + ms > maxWaitMs) throw new TranscriptionLimitError(`The ${label} service is at its rate limit`, ms);
             waited += ms;
             await sleep(ms);
             continue;
         }
-        if (res.status >= 500 && attempt < 6) { await sleep(2000 * attempt); continue; }
+        if (res.status >= 500 && attempt < maxTries) { await sleep(2000 * attempt); continue; }
         throw new Error(`${label} answered ${res.status}: ${body.slice(0, 160)}`);
     }
     throw new Error(`${label} failed after several tries`);
@@ -78,7 +82,7 @@ export async function transcribe(audio, { apiKey, language, wordTimestamps = fal
     const j = await post(ENDPOINT, { apiKey, makeBody: () => audioForm(audio, MODEL, extra), maxWaitMs, label: 'speech-to-text' });
     return {
         text: String(j.text ?? '').trim(),
-        language: j.language ?? null,
+        language: j.language ? String(j.language).replace(/\s*\(.*\)$/, '') : null, // "Swahili (macrolanguage)"
         duration: Number.isFinite(j.duration) ? Math.round(j.duration * 10) / 10 : null,
         segments: (j.segments ?? []).map((s) => ({ start: r2(s.start), end: r2(s.end), text: String(s.text ?? '').trim() })).filter((s) => s.text),
         words: (j.words ?? []).map((w) => ({ word: String(w.word ?? '').trim(), start: r2(w.start), end: r2(w.end) })).filter((w) => w.word),
@@ -126,22 +130,54 @@ export function cleanAnalysis(raw) {
     };
 }
 
-/** The AI breakdown of one reel, or null if the model's answer wasn't usable. */
-export async function analyze({ apiKey, transcript, caption, account, maxWaitMs }) {
+// When each model's rate limit ends, kept for the whole run so a used-up model isn't asked again and again.
+const coolUntil = new Map();
+export const resetAnalysisLimits = () => coolUntil.clear();
+
+/**
+ * The AI breakdown of one reel as { analysis, model }. Takes the best model that isn't at its limit, and the next one
+ * when a model fails or its answer isn't usable ({ analysis: null } when none gave a usable one). When all are at their
+ * limit it waits up to maxWaitMs for the first to free up, then throws TranscriptionLimitError.
+ */
+export async function analyze({ apiKey, transcript, caption, account, maxWaitMs = 45_000 }) {
     const user = JSON.stringify({ account: account ?? null, caption: String(caption ?? '').slice(0, 2000), transcript: String(transcript ?? '').slice(0, 12000) });
-    const j = await post(CHAT, {
-        apiKey,
-        json: true,
-        maxWaitMs,
-        label: 'analysis',
-        makeBody: () => JSON.stringify({
-            model: ANALYSIS_MODEL,
-            messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: user }],
-            response_format: { type: 'json_object' },
-            reasoning_effort: 'low',
-            temperature: 0.2,
-            max_completion_tokens: 1500,
-        }),
-    });
-    return cleanAnalysis(j.choices?.[0]?.message?.content ?? '');
+    const failed = new Set();
+    const giveUpAt = Date.now() + maxWaitMs;
+    let lastError;
+    while (failed.size < ANALYSIS_MODELS.length) {
+        const open = ANALYSIS_MODELS.filter((m) => !failed.has(m));
+        const model = open.find((m) => (coolUntil.get(m) ?? 0) <= Date.now());
+        if (!model) {
+            const soonest = Math.min(...open.map((m) => coolUntil.get(m)));
+            if (soonest > giveUpAt) throw new TranscriptionLimitError('The AI breakdown is at its limit', soonest - Date.now());
+            await sleep(Math.max(soonest - Date.now(), 0) + 50);
+            continue;
+        }
+        try {
+            const j = await post(CHAT, {
+                apiKey,
+                json: true,
+                maxTries: 2,
+                maxWaitMs: 0, // at a limit, the next model is quicker than waiting
+                label: 'analysis',
+                makeBody: () => JSON.stringify({
+                    model,
+                    messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: user }],
+                    response_format: { type: 'json_object' },
+                    reasoning_effort: 'low',
+                    temperature: 0.2,
+                    max_completion_tokens: 1500,
+                }),
+            });
+            const analysis = cleanAnalysis(j.choices?.[0]?.message?.content ?? '');
+            if (analysis) return { analysis, model };
+            lastError = null;
+            failed.add(model);
+        } catch (err) {
+            if (err instanceof TranscriptionLimitError) coolUntil.set(model, Date.now() + err.waitMs);
+            else { lastError = err; failed.add(model); }
+        }
+    }
+    if (lastError) throw lastError;
+    return { analysis: null, model: null };
 }

@@ -60,12 +60,12 @@
             "title": "Spoken language (optional)",
             "type": "string",
             "editor": "textfield",
-            "description": "A language code like \"en\", \"es\" or \"pt\" if all reels are in one language. Empty: the language is detected for each reel."
+            "description": "A language code like \"en\", \"es\" or \"pt\" if all reels are in one language. Empty: the language is detected for each reel. Set it if a reel comes back in the wrong language or script, e.g. \"ur\" for Urdu."
         },
         "analyze": {
             "title": "AI breakdown of each reel",
             "type": "boolean",
-            "description": "Add an analysis: a short summary, key points, topic tags, the call to action, the format (tutorial, story, promo...) and the hook style. Included in the price.",
+            "description": "Add an analysis: a short summary, key points, topic tags, the call to action, the format (tutorial, story, promo...) and the hook style. Included in the price, up to a daily limit shared by all users of this Actor. Past it, a reel still gets its full transcript at the same price, with an analysisNote saying the breakdown is missing.",
             "default": true
         },
         "includeSegments": {

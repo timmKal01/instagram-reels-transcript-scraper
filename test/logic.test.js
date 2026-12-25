@@ -9,6 +9,8 @@ test('hook: the words of roughly the first 5 seconds, cut at the end of that sen
     assert.equal(hookFrom([{ start: 0, end: 4, text: 'In 2010, literally the first study in 50 years' }, { start: 4, end: 8, text: 'showed something. Then more' }]), 'In 2010, literally the first study in 50 years showed something.');
     assert.equal(hookFrom([{ start: 7, end: 9, text: 'Late start' }]), 'Late start');
     assert.equal(hookFrom([]), null);
+    assert.equal(hookFrom([{ start: 0, end: 0.4, text: 'I' }, { start: 5.2, end: 9, text: "feel like it's magic. And so" }]), "I feel like it's magic.");
+    assert.equal(hookFrom([{ start: 0, end: 3, text: 'Hi. My name is Joy. I run.' }]), 'Hi. My name is Joy.');
 });
 
 test('speaking pace over the talking time', () => {
@@ -76,7 +78,7 @@ test('details: owner, caption, hashtags, mentions, date and counts', () => {
 });
 
 test('no-speech answers from Whisper are caught, real speech is not', () => {
-    for (const t of ['', '.', 'Music', '[Music]', 'Music Music', ' Applause. ', '♪']) assert.equal(isNoSpeech(t), true, JSON.stringify(t));
+    for (const t of ['', '.', 'Thank you.', 'The Thank you.', 'Music', '[Music]', 'Music Music', ' Applause. ', '♪']) assert.equal(isNoSpeech(t), true, JSON.stringify(t));
     for (const t of ['Hey everyone. All right, my book is finally ready', 'Music is how I relax every evening', 'Thanks for watching, see you tomorrow']) assert.equal(isNoSpeech(t), false, t);
 });
 

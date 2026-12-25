@@ -10,10 +10,10 @@ Built for creators and marketers studying what works in reels, repurposing reels
 - **More than 12 reels per account:** give the dataset of an Instagram scraper run (for example Apify's Instagram Scraper or Instagram Reel Scraper) and every video in it is transcribed. Photo and carousel rows are skipped for free.
 - **Only new reels, on a schedule:** turn on `onlyNewReels` and each run skips reels an earlier run already did, without opening or charging them. Save the run as a task, schedule it, and you get each account's new reels as they're posted.
 - **The spoken words as text:** `text` is the whole transcript; `segments` has each phrase with its start and end time in seconds. Turn on `includeSrt` for an SRT subtitle file.
-- **An AI breakdown of every reel (`analysis`):** a 2-sentence summary, 2 to 5 key points, topic tags, the call to action ("Comment MEMORY and I'll DM you the link"), the format (tutorial, tips, story, promo...) and the hook style (question, statistic, bold claim...). Included in the price; turn it off with `analyze: false`.
+- **An AI breakdown of the reel (`analysis`):** a 2-sentence summary, 2 to 5 key points, topic tags, the call to action ("Comment MEMORY and I'll DM you the link"), the format (tutorial, tips, story, promo...) and the hook style (question, statistic, bold claim...). Included in the price, up to a daily limit (see Pricing); turn it off with `analyze: false`.
 - **The hook and pace:** `hook` is what's said in the first seconds, and `wordsPerMinute` is how fast it's said.
 - **Word-by-word timing:** turn on `includeWordTimestamps` for every word with its start and end time, for captions and clip editing.
-- **Any language, with English:** the spoken language is detected for each reel (or set it with `language`). Turn on `translateToEnglish` to add `textEnglish` for reels in other languages.
+- **Many languages, with English:** the spoken language is detected for each reel. If a reel comes back in the wrong language or script, set `language` (such as `ur` for Urdu). Turn on `translateToEnglish` to add `textEnglish` for reels in other languages.
 - **The reel's details at no extra cost:** account, full name, verified badge, caption, hashtags, mentions, likes, comments, post date, location, thumbnail and Instagram's own description of the video.
 - **No account or login needed.** It reads public reels the way a logged-out visitor sees them.
 - **You only pay for transcripts.** A reel with no speech, a photo post, a private or removed reel, or a link that isn't Instagram gets a free row saying why.
@@ -88,20 +88,20 @@ One row per reel. A real row (the transcript and segments are cut short here):
     "ownerVerified": true,
     "hashtags": ["neuroscience", "science", "ciência", "memory", "neurociencia"],
     "postedAt": "2026-11-30T21:59:38.000Z",
-    "likeCount": 4130,
-    "commentCount": 357,
+    "likeCount": 6640,
+    "commentCount": 563,
     "durationSeconds": 34.4,
     "language": "English",
     "wordCount": 97,
-    "wordsPerMinute": 169,
-    "hook": "In 2010, literally the first study in 50 years and hundreds of millions of women taking hormonal",
-    "text": "In 2010, literally the first study in 50 years and hundreds of millions of women taking hormonal contraception ...",
+    "wordsPerMinute": 172,
+    "hook": "In 2010, literally the first study in fifty years and hundreds of millions of women taking",
+    "text": "In 2010, literally the first study in fifty years and hundreds of millions of women taking hormonal contraception ...",
     "analysis": {
-        "summary": "The study found that women on hormonal contraception recall the gist of emotional events similarly to men and women in low-hormone phases, rather than detailed memories.",
+        "summary": "The reel discusses a study showing that women on hormonal contraception recall the gist of emotional events similarly to men, rather than detailed memories.",
         "keyPoints": [
-            "Hormonal contraception affects emotional memory recall",
-            "Women on contraception remember gist like men and low-hormone women",
-            "Memory shifts from details to overall story"
+            "Hormonal contraception affects memory recall",
+            "Women on contraception remember gist like men",
+            "Study contrasts with early cycle low hormone state"
         ],
         "topics": ["memory", "hormonal contraception", "gender differences", "neuroscience"],
         "callToAction": "Comment MEMORY and I will DM you a link to the full episode",
@@ -109,10 +109,10 @@ One row per reel. A real row (the transcript and segments are cut short here):
         "hookStyle": "statistic"
     },
     "segments": [
-        { "start": 0, "end": 4.2, "text": "In 2010, literally the first study in 50 years and hundreds of millions of women taking hormonal" }
+        { "start": 0, "end": 5.92, "text": "In 2010, literally the first study in fifty years and hundreds of millions of women taking" }
     ],
     "transcriptSource": "speech-to-text",
-    "model": "whisper-large-v3-turbo",
+    "model": "nova-3",
     "analysisModel": "openai/gpt-oss-120b"
 }
 ```
@@ -125,6 +125,8 @@ A reel without a transcript comes back free, with `found: false` and a `reason`,
 | `found` | `true` when the row has a transcript (charged), `false` when not (free, see `reason`) |
 | `text` | The whole transcript as one block of text |
 | `analysis` | The AI breakdown: `summary`, `keyPoints`, `topics`, `callToAction`, `format`, `hookStyle` (when `analyze` is on, the default) |
+| `analysisNote` | Only on rows without a breakdown: why it is missing (`analysis` is then `null`). The transcript is complete and charged as usual |
+| `model`, `analysisModel` | Which speech-to-text model wrote the transcript, and which AI model wrote the breakdown |
 | `hook`, `wordsPerMinute` | What's said in the first seconds, and the speaking pace |
 | `segments` | Spoken phrases with `start` and `end` in seconds (when `includeSegments` is on, the default) |
 | `words` | Every word with `start` and `end` (when `includeWordTimestamps` is on) |
@@ -141,10 +143,10 @@ The run's totals are saved in the key-value store record `SUMMARY`, including ho
 
 ## How it works
 
-The Actor opens each profile's reels tab and each public reel page the way a logged-out visitor would, takes the reel's audio track, and transcribes it with Whisper large-v3 turbo, a speech-to-text model run by Groq. The AI breakdown comes from gpt-oss-120b, also run by Groq, reading only the transcript and caption. The audio and transcript are sent to Groq only for these two steps.
+The Actor opens each profile's reels tab and each public reel page the way a logged-out visitor would, takes the reel's audio track, and transcribes it with Deepgram's Nova-3 speech-to-text model. When Nova-3 can't tell the language, or Deepgram can't be reached, it uses Whisper large-v3 turbo, run by Groq. The AI breakdown comes from gpt-oss-120b, or from gpt-oss-20b or Qwen 3.8 when that one is busy, all run by Groq and reading only the transcript, caption and account name. Translation into English is Whisper's too, so its audio goes to Groq. Nothing else is sent to them, and Deepgram is told not to keep the audio for training its models.
 
 - **Public reels only.** Private accounts and reels Instagram hides from logged-out visitors get a free row.
-- **It's machine transcription.** It's accurate for clear speech, but names and slang can come out misspelled, and Instagram doesn't publish captions for reels to check against.
+- **It's machine transcription.** It's accurate for clear speech, but names and slang can come out misspelled, and Instagram doesn't publish captions for reels to check against. A reel in a rare language can come back as "no speech"; set `language` and run it again.
 - **Up to 12 reels per profile:** Instagram shows logged-out visitors a profile's 12 newest reels, pinned ones first, and nothing more. This Actor never logs in. For more, run an Instagram scraper on the account and give its dataset here, or paste the reel links.
 - **Play counts come with profile reels only:** a reel's own page doesn't show them to logged-out visitors, so reels given as links have no `playCount`.
 
@@ -156,6 +158,8 @@ Pay per result, no subscription:
 |---|---|
 | Each reel transcribed, with the AI breakdown, hook, timestamps and every option above | **$0.009** ($9 per 1,000) |
 | Each run, charged once when the first reel loads from Instagram | $0.01 |
+
+**The AI breakdown has a daily limit** of roughly 300 reels, shared by everyone who uses this Actor. Past it, a reel still gets its full transcript at the same $0.009, with `analysis: null` and an `analysisNote` saying so. The run's status message and `SUMMARY` count those reels. If you only need transcripts, turn `analyze` off.
 
 Free: reading profiles and datasets, reels skipped as done before, reels with no speech, photo posts, private or removed reels and profiles, links that aren't reels, runs with nothing to read, and runs that can't reach Instagram. For example, 20 reels in one run cost $0.19, a profile's 12 newest reels cost $0.118, and 1,000 reels in one run cost $9.01. Apify's free plan includes $5 of usage a month, which covers about 550 reels. Set a maximum cost per run in Apify and the Actor stops when it's reached.
 

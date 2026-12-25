@@ -185,16 +185,19 @@ export function reelDetails(media) {
 export function isNoSpeech(text) {
     const words = String(text ?? '').replace(/[[\]().,!?♪♫]/g, ' ').split(/\s+/).filter(Boolean);
     if (words.length === 0) return true;
-    return words.length <= 2 && words.every((w) => /^(music|applause|silence|laughter|noise|you|thanks?|bye)$/i.test(w));
+    return words.length <= 3 && words.every((w) => /^(music|applause|silence|laughter|noise|the|you|thanks?|bye)$/i.test(w));
 }
 
 /** The hook: what's said in roughly the first 5 seconds, finished to the end of that sentence when it ends soon after. */
 export function hookFrom(segments) {
     const first = segments.filter((s) => s.start < 5);
     if (!first.length) return segments[0]?.text ?? null;
+    // A pause after the first word or two isn't the hook yet: take the next phrase too.
+    while (first.length < segments.length && first.map((s) => s.text).join(' ').length < 12) first.push(segments[first.length]);
     let text = first.map((s) => s.text).join(' ').replace(/\s+/g, ' ').trim();
-    const end = text.search(/[.!?](\s|$)/);
-    if (end > 0 && end < text.length - 1) text = text.slice(0, end + 1);
+    // Cut at the end of the first sentence that is more than a "Hi.".
+    const end = [...text.matchAll(/[.!?](?=\s|$)/g)].map((m) => m.index).find((i) => i >= 8);
+    if (end !== undefined && end < text.length - 1) text = text.slice(0, end + 1);
     return text.slice(0, 300) || null;
 }
 

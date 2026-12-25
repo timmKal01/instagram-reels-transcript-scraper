@@ -2,7 +2,8 @@ import { Actor, log } from 'apify';
 import { PuppeteerCrawler } from 'crawlee';
 import { ProxyAgent } from 'undici';
 import { parseReel, parseProfile, profileReels, profileState, reelFromDatasetItem, findMedia, audioUrlFromDash, reelDetails, isNoSpeech, toSrt, hookFrom, wordsPerMinute } from './reel.js';
-import { transcribe, translateToEnglish, analyze, TranscriptionLimitError, MODEL, ANALYSIS_MODEL } from './groq.js';
+import { translateToEnglish, analyze, TranscriptionLimitError } from './groq.js';
+import { createTranscriber } from './speech.js';
 
 await Actor.init();
 
@@ -67,20 +68,22 @@ function readInput(input) {
 
 const input = (await Actor.getInput()) ?? {};
 const opt = readInput(input);
-const apiKey = process.env.GROQ_API_KEY;
-if (opt.error || !apiKey) {
+const groqKey = process.env.GROQ_API_KEY;
+const deepgramKey = process.env.DEEPGRAM_API_KEY;
+if (opt.error || !(deepgramKey || groqKey)) {
     // Unusable input ends with one uncharged row saying what to change, not a failed run.
-    const error = opt.error ?? 'Speech-to-text is not configured for this Actor (GROQ_API_KEY is missing). Nothing was charged.';
+    const error = opt.error ?? 'Speech-to-text is not configured for this Actor (DEEPGRAM_API_KEY and GROQ_API_KEY are missing). Nothing was charged.';
     await Actor.pushData({ rowType: 'error', title: "Couldn't start (not charged)", error, scrapedAt });
     await Actor.setStatusMessage(`Nothing done or charged: ${error}`, { isStatusMessageTerminal: true });
     await Actor.exit();
 }
+const transcribeReel = createTranscriber({ deepgramKey, groqKey, warn: (m) => log.warning(m) });
 if (opt.usedExample) log.info(`No reels given, so this run uses the example: ${EXAMPLE_REELS.join(', ')}.`);
 
 const summary = {
     reels: 0, transcripts: 0, noTranscript: 0, errors: 0, profiles: 0, reelsFromProfiles: 0,
     datasetRowsRead: 0, reelsFromDataset: 0, datasetRowsNotVideo: 0, datasetRowsWithoutReel: 0,
-    skippedAsSeen: 0, audioSeconds: 0, words: 0, stoppedBecause: null,
+    skippedAsSeen: 0, withoutAnalysis: 0, audioSeconds: 0, words: 0, transcribedBy: {}, stoppedBecause: null,
 };
 
 // Reels an earlier run settled (transcribed, or found to have no speech or no video) are skipped before they're
@@ -267,7 +270,7 @@ crawler = new PuppeteerCrawler({
     maxConcurrency: 3,
     maxRequestRetries: 2,
     navigationTimeoutSecs: 60,
-    requestHandlerTimeoutSecs: 180,
+    requestHandlerTimeoutSecs: 360,
     useSessionPool: true,
     persistCookiesPerSession: true,
     // One session at a time keeps one browser and one warm cache; a blocked session is retired for a new one.
@@ -312,28 +315,33 @@ crawler = new PuppeteerCrawler({
         const audio = await download(audioUrl, proxyInfo?.url);
         let t;
         try {
-            t = await transcribe(audio, { apiKey, language: opt.language, wordTimestamps: opt.includeWordTimestamps });
+            t = await transcribeReel(audio, { language: opt.language, caption: details.caption, wordTimestamps: opt.includeWordTimestamps });
         } catch (err) {
             if (err instanceof TranscriptionLimitError) return pushFree(request, 'The speech-to-text service reached its limit for now; run this reel again later.', details);
             throw err;
         }
-        if (isNoSpeech(t.text)) {
+        if (t.noSpeech || isNoSpeech(t.text)) {
             await settle(shortcode);
             return pushFree(request, 'No speech in this reel (music or silence), so there is no transcript.', { ...details, durationSeconds: t.duration });
         }
 
-        const wordCount = t.text.split(/\s+/).filter(Boolean).length;
+        const wordCount = t.wordCount ?? t.text.split(/\s+/).filter(Boolean).length;
         const extras = {};
         if (opt.translateToEnglish && !/^en(glish)?$/i.test(String(t.language ?? ''))) {
-            try { extras.textEnglish = await translateToEnglish(audio, { apiKey }); } catch (err) { extras.translationNote = `Translation unavailable: ${err.message}`; }
+            try { extras.textEnglish = await translateToEnglish(audio, { apiKey: groqKey, maxWaitMs: 45_000 }); } catch (err) { extras.translationNote = `Translation unavailable: ${err.message}`; }
         }
+        let analysisModel;
         if (opt.analyze) {
+            extras.analysis = null;
             try {
-                extras.analysis = await analyze({ apiKey, transcript: t.text, caption: details.caption, account: details.ownerUsername });
-                if (!extras.analysis) extras.analysisNote = "The AI breakdown couldn't be read this time; the transcript is complete.";
+                const a = await analyze({ apiKey: groqKey, transcript: t.text, caption: details.caption, account: details.ownerUsername });
+                extras.analysis = a.analysis;
+                analysisModel = a.model;
+                if (!a.analysis) extras.analysisNote = "No AI breakdown for this reel: the AI's answer couldn't be read. The transcript is complete and charged as usual.";
             } catch (err) {
-                extras.analysis = null;
-                extras.analysisNote = `AI breakdown unavailable: ${err.message}. The transcript is complete.`;
+                const why = err instanceof TranscriptionLimitError ? "the Actor's daily limit for AI breakdowns is used up for now" : 'the AI service had a problem';
+                extras.analysisNote = `No AI breakdown for this reel: ${why}. The transcript is complete and charged as usual.`;
+                log.warning(`${shortcode}: no AI breakdown (${err.message}).`);
             }
         }
         const row = {
@@ -351,14 +359,16 @@ crawler = new PuppeteerCrawler({
             ...(opt.includeWordTimestamps ? { words: t.words } : {}),
             ...(opt.includeSrt ? { srt: toSrt(t.segments) } : {}),
             transcriptSource: 'speech-to-text',
-            model: MODEL,
-            ...(opt.analyze ? { analysisModel: ANALYSIS_MODEL } : {}),
+            model: t.model,
+            ...(analysisModel ? { analysisModel } : {}),
             ...tail(request),
         };
         const result = await Actor.pushData(row, EVENT_TRANSCRIPT);
         // Remembered only once delivered: a row held back by the buyer's spending limit is tried again next time.
         if (!(result?.eventChargeLimitReached && !result?.chargedCount)) await settle(shortcode);
         summary.transcripts++;
+        summary.transcribedBy[t.model] = (summary.transcribedBy[t.model] ?? 0) + 1;
+        if (opt.analyze && !extras.analysis) summary.withoutAnalysis++;
         summary.words += wordCount;
         summary.audioSeconds += t.duration ?? 0;
         if (result?.eventChargeLimitReached) {
@@ -389,6 +399,7 @@ await Actor.setStatusMessage(
     + `${summary.profiles ? ` (${summary.reelsFromProfiles} found on ${summary.profiles} profile(s))` : ''}`
     + `${summary.reelsFromDataset ? ` (${summary.reelsFromDataset} from the dataset)` : ''}`
     + `${summary.skippedAsSeen ? `; ${summary.skippedAsSeen} skipped as done before` : ''}`
+    + `${summary.withoutAnalysis ? `; ${summary.withoutAnalysis} without the AI breakdown (see analysisNote)` : ''}`
     + `${summary.noTranscript ? `; ${summary.noTranscript} without a transcript (free)` : ''}`
     + `${summary.errors ? `; ${summary.errors} problem(s), see the uncharged rows` : ''}`
     + `${summary.stoppedBecause ? `; stopped at ${summary.stoppedBecause}` : ''}.`,
