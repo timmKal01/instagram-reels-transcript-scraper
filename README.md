@@ -19,7 +19,7 @@ Keep using it to find reels, and use this Actor for the transcripts. You also ge
 | 1 to 2 minutes each, Free plan | $98.60 | **$11.61** |
 | 1 to 2 minutes each, Business plan | $55.00 | **$10.01** |
 
-The add-on is charged for each started minute of a reel. This Actor charges per reel, whatever its length.
+The add-on is charged for each started minute of a reel. This Actor charges per reel, whatever its length. The AI breakdown covers about 300 reels a day across all users; past that you still get the full transcript (see [Pricing](#pricing)).
 
 1. Run the Reel Scraper as usual, with `includeTranscript` off.
 2. Copy the ID of the run's dataset.
