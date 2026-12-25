@@ -83,7 +83,7 @@ if (opt.usedExample) log.info(`No reels given, so this run uses the example: ${E
 const summary = {
     reels: 0, transcripts: 0, noTranscript: 0, errors: 0, profiles: 0, reelsFromProfiles: 0,
     datasetRowsRead: 0, reelsFromDataset: 0, datasetRowsNotVideo: 0, datasetRowsWithoutReel: 0,
-    skippedAsSeen: 0, withoutAnalysis: 0, audioSeconds: 0, words: 0, transcribedBy: {}, stoppedBecause: null,
+    skippedAsSeen: 0, withoutAnalysis: 0, withoutTranslation: 0, audioSeconds: 0, words: 0, transcribedBy: {}, stoppedBecause: null,
 };
 
 // Reels an earlier run settled (transcribed, or found to have no speech or no video) are skipped before they're
@@ -328,13 +328,23 @@ crawler = new PuppeteerCrawler({
         const wordCount = t.wordCount ?? t.text.split(/\s+/).filter(Boolean).length;
         const extras = {};
         if (opt.translateToEnglish && !/^en(glish)?$/i.test(String(t.language ?? ''))) {
-            try { extras.textEnglish = await translateToEnglish(audio, { apiKey: groqKey, maxWaitMs: 45_000 }); } catch (err) { extras.translationNote = `Translation unavailable: ${err.message}`; }
+            try {
+                const tr = await translateToEnglish({ apiKey: groqKey, audio, text: t.text, segments: t.segments, language: t.language, caption: details.caption });
+                extras.textEnglish = tr.text;
+                extras.translationModel = tr.model;
+            } catch (err) {
+                const why = err instanceof TranscriptionLimitError ? "the Actor's daily limit for AI translations is used up for now" : 'the AI service had a problem';
+                extras.textEnglish = null;
+                extras.translationNote = `No English translation for this reel: ${why}. The transcript is complete and charged as usual.`;
+                summary.withoutTranslation++;
+                log.warning(`${shortcode}: no translation (${err.message}).`);
+            }
         }
         let analysisModel;
         if (opt.analyze) {
             extras.analysis = null;
             try {
-                const a = await analyze({ apiKey: groqKey, transcript: t.text, caption: details.caption, account: details.ownerUsername });
+                const a = await analyze({ apiKey: groqKey, transcript: t.text, caption: details.caption, account: details.ownerUsername, sparingBest: opt.translateToEnglish });
                 extras.analysis = a.analysis;
                 analysisModel = a.model;
                 if (!a.analysis) extras.analysisNote = "No AI breakdown for this reel: the AI's answer couldn't be read. The transcript is complete and charged as usual.";
@@ -400,6 +410,7 @@ await Actor.setStatusMessage(
     + `${summary.reelsFromDataset ? ` (${summary.reelsFromDataset} from the dataset)` : ''}`
     + `${summary.skippedAsSeen ? `; ${summary.skippedAsSeen} skipped as done before` : ''}`
     + `${summary.withoutAnalysis ? `; ${summary.withoutAnalysis} without the AI breakdown (see analysisNote)` : ''}`
+    + `${summary.withoutTranslation ? `; ${summary.withoutTranslation} without a translation (see translationNote)` : ''}`
     + `${summary.noTranscript ? `; ${summary.noTranscript} without a transcript (free)` : ''}`
     + `${summary.errors ? `; ${summary.errors} problem(s), see the uncharged rows` : ''}`
     + `${summary.stoppedBecause ? `; stopped at ${summary.stoppedBecause}` : ''}.`,

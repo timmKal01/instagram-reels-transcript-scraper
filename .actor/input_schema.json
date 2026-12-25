@@ -83,7 +83,7 @@
         "translateToEnglish": {
             "title": "Translate to English",
             "type": "boolean",
-            "description": "For reels not spoken in English, add textEnglish: the speech translated into English.",
+            "description": "For reels not spoken in English, add textEnglish: the transcript translated into English by AI. Included in the price, within the same daily AI limit as the breakdown. Past it, a reel still gets its transcript, with a translationNote.",
             "default": false
         },
         "includeSrt": {

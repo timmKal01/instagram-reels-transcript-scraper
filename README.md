@@ -13,7 +13,7 @@ Built for creators and marketers studying what works in reels, repurposing reels
 - **An AI breakdown of the reel (`analysis`):** a 2-sentence summary, 2 to 5 key points, topic tags, the call to action ("Comment MEMORY and I'll DM you the link"), the format (tutorial, tips, story, promo...) and the hook style (question, statistic, bold claim...). Included in the price, up to a daily limit (see Pricing); turn it off with `analyze: false`.
 - **The hook and pace:** `hook` is what's said in the first seconds, and `wordsPerMinute` is how fast it's said.
 - **Word-by-word timing:** turn on `includeWordTimestamps` for every word with its start and end time, for captions and clip editing.
-- **Many languages, with English:** the spoken language is detected for each reel. If a reel comes back in the wrong language or script, set `language` (such as `ur` for Urdu). Turn on `translateToEnglish` to add `textEnglish` for reels in other languages.
+- **Many languages, with English:** the spoken language is detected for each reel. If a reel comes back in the wrong language or script, set `language` (such as `ur` for Urdu). Turn on `translateToEnglish` to add `textEnglish` for reels in other languages, translated by AI from the transcript with the caption as context.
 - **The reel's details at no extra cost:** account, full name, verified badge, caption, hashtags, mentions, likes, comments, post date, location, thumbnail and Instagram's own description of the video.
 - **No account or login needed.** It reads public reels the way a logged-out visitor sees them.
 - **You only pay for transcripts.** A reel with no speech, a photo post, a private or removed reel, or a link that isn't Instagram gets a free row saying why.
@@ -130,7 +130,7 @@ A reel without a transcript comes back free, with `found: false` and a `reason`,
 | `hook`, `wordsPerMinute` | What's said in the first seconds, and the speaking pace |
 | `segments` | Spoken phrases with `start` and `end` in seconds (when `includeSegments` is on, the default) |
 | `words` | Every word with `start` and `end` (when `includeWordTimestamps` is on) |
-| `textEnglish` | The speech translated into English, for reels in other languages (when `translateToEnglish` is on) |
+| `textEnglish`, `translationModel` | The transcript translated into English, for reels in other languages (when `translateToEnglish` is on), and the AI model that translated it. `textEnglish` is `null` with a `translationNote` when no translation could be made |
 | `srt` | The transcript as an SRT file (when `includeSrt` is on) |
 | `language`, `durationSeconds`, `wordCount` | The detected language, the audio length and the number of words |
 | `ownerUsername`, `ownerFullName`, `ownerVerified` | The account that posted the reel |
@@ -143,10 +143,11 @@ The run's totals are saved in the key-value store record `SUMMARY`, including ho
 
 ## How it works
 
-The Actor opens each profile's reels tab and each public reel page the way a logged-out visitor would, takes the reel's audio track, and transcribes it with Deepgram's Nova-3 speech-to-text model. When Nova-3 can't tell the language, or Deepgram can't be reached, it uses Whisper large-v3 turbo, run by Groq. The AI breakdown comes from gpt-oss-120b, or from gpt-oss-20b or Qwen 3.8 when that one is busy, all run by Groq and reading only the transcript, caption and account name. Translation into English is Whisper's too, so its audio goes to Groq. Nothing else is sent to them, and Deepgram is told not to keep the audio for training its models.
+The Actor opens each profile's reels tab and each public reel page the way a logged-out visitor would, takes the reel's audio track, and transcribes it with Deepgram's Nova-3 speech-to-text model. When Nova-3 can't tell the language, or Deepgram can't be reached, it uses Whisper large-v3 turbo, run by Groq. The AI breakdown comes from gpt-oss-120b, or from gpt-oss-20b or Qwen 3.8 when that one is busy, all run by Groq and reading only the transcript, caption and account name. gpt-oss-120b also translates into English (Qwen 3.8 or Whisper when it is busy). Nothing else is sent to them, and Deepgram is told not to keep the audio for training its models.
 
 - **Public reels only.** Private accounts and reels Instagram hides from logged-out visitors get a free row.
 - **It's machine transcription.** It's accurate for clear speech, but names and slang can come out misspelled, and Instagram doesn't publish captions for reels to check against. A reel in a rare language can come back as "no speech"; set `language` and run it again.
+- **AI translation can get details wrong,** more often in less common languages. Check names, numbers and who did what before you quote one.
 - **Up to 12 reels per profile:** Instagram shows logged-out visitors a profile's 12 newest reels, pinned ones first, and nothing more. This Actor never logs in. For more, run an Instagram scraper on the account and give its dataset here, or paste the reel links.
 - **Play counts come with profile reels only:** a reel's own page doesn't show them to logged-out visitors, so reels given as links have no `playCount`.
 
@@ -159,7 +160,7 @@ Pay per result, no subscription:
 | Each reel transcribed, with the AI breakdown, hook, timestamps and every option above | **$0.009** ($9 per 1,000) |
 | Each run, charged once when the first reel loads from Instagram | $0.01 |
 
-**The AI breakdown has a daily limit** of roughly 300 reels, shared by everyone who uses this Actor. Past it, a reel still gets its full transcript at the same $0.009, with `analysis: null` and an `analysisNote` saying so. The run's status message and `SUMMARY` count those reels. If you only need transcripts, turn `analyze` off.
+**The AI breakdown has a daily limit** of roughly 300 reels, shared by everyone who uses this Actor. Past it, a reel still gets its full transcript at the same $0.009, with `analysis: null` and an `analysisNote` saying so. The run's status message and `SUMMARY` count those reels. English translations come out of the same daily allowance, and a reel past it has a `translationNote`. If you only need transcripts, turn `analyze` off.
 
 Free: reading profiles and datasets, reels skipped as done before, reels with no speech, photo posts, private or removed reels and profiles, links that aren't reels, runs with nothing to read, and runs that can't reach Instagram. For example, 20 reels in one run cost $0.19, a profile's 12 newest reels cost $0.118, and 1,000 reels in one run cost $9.01. Apify's free plan includes $5 of usage a month, which covers about 550 reels. Set a maximum cost per run in Apify and the Actor stops when it's reached.
 

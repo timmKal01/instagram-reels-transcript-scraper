@@ -2,7 +2,7 @@ import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { segmentsFromWords, joinWords, languageName, readAnswer } from '../src/deepgram.js';
 import { createTranscriber } from '../src/speech.js';
-import { analyze, resetAnalysisLimits, ANALYSIS_MODELS, TranscriptionLimitError } from '../src/groq.js';
+import { analyze, translateToEnglish, splitForTranslation, resetAnalysisLimits, ANALYSIS_MODELS, TranscriptionLimitError } from '../src/groq.js';
 
 const realFetch = globalThis.fetch;
 let calls;
@@ -167,4 +167,64 @@ test('AI breakdown: an unusable answer or an error moves to the next model', asy
     assert.equal((await analyze({ apiKey: 'g', transcript: 'x' })).model, ANALYSIS_MODELS[2]);
     mockFetch(() => ({ json: { choices: [{ message: { content: 'sorry' } }] } }));
     assert.deepEqual(await analyze({ apiKey: 'g', transcript: 'x' }), { analysis: null, model: null });
+});
+
+const answer = (o, finish_reason = 'stop') => ({ json: { choices: [{ finish_reason, message: { content: JSON.stringify(o) } }] } });
+const reel = { apiKey: 'g', audio, text: 'Unawezaje kusafiri na kufika salama', segments: [], language: 'Swahili', caption: 'Sikukuu' };
+const isChat = (c) => c.path.endsWith('/chat/completions');
+
+test('translation: the best model translates the transcript, with the caption as context', async () => {
+    mockFetch(() => answer({ english: 'How can you travel and arrive safely' }));
+    assert.deepEqual(await translateToEnglish(reel), { text: 'How can you travel and arrive safely', model: ANALYSIS_MODELS[0] });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].body.reasoning_effort, 'low');
+    assert.deepEqual(JSON.parse(calls[0].body.messages[1].content), { language: 'Swahili', caption: 'Sikukuu', transcript: reel.text });
+});
+
+test('translation: a short wait for the best model beats a weaker one; at its daily limit the next is used, never gpt-oss-20b', async () => {
+    let n = 0;
+    mockFetch(() => (++n === 1 ? { status: 429, headers: { 'retry-after': '0.1' } } : answer({ english: 'How can you travel and arrive' })));
+    assert.equal((await translateToEnglish(reel)).model, ANALYSIS_MODELS[0]);
+    resetAnalysisLimits();
+    calls = [];
+    mockFetch((c) => (c.body.model === ANALYSIS_MODELS[0] ? dayLimit : answer({ english: 'How can you travel and arrive' })));
+    assert.equal((await translateToEnglish(reel)).model, ANALYSIS_MODELS[2]);
+    assert.ok(!calls.some((c) => c.body.model === ANALYSIS_MODELS[1]));
+});
+
+test('translation: near the time limit, a free model is used instead of waiting for the best one', async () => {
+    mockFetch((c) => (c.body.model === ANALYSIS_MODELS[0] ? { status: 429, headers: { 'retry-after': '5' } } : answer({ english: 'How can you travel and arrive' })));
+    assert.equal((await translateToEnglish({ ...reel, maxWaitMs: 1000 })).model, ANALYSIS_MODELS[2]);
+});
+
+test('translation: Whisper steps in only for languages it knows well', async () => {
+    mockFetch((c) => (isChat(c) ? dayLimit : { json: { text: ' Hello everyone.' } }));
+    assert.deepEqual(await translateToEnglish({ ...reel, language: 'Spanish' }), { text: 'Hello everyone.', model: 'whisper-large-v3' });
+    calls = [];
+    await assert.rejects(translateToEnglish(reel), TranscriptionLimitError);
+    assert.ok(calls.every(isChat));
+});
+
+test('translation: an answer that is cut off, far too short or refused as too large is not used', async () => {
+    const long = 'neno '.repeat(100).trim();
+    for (const bad of [answer({ english: 'word '.repeat(60) }, 'length'), answer({ english: 'A summary.' }), { status: 429, json: { error: { message: 'Request too large for model' } } }]) {
+        resetAnalysisLimits();
+        mockFetch((c) => (c.body.model === ANALYSIS_MODELS[2] ? answer({ english: 'word '.repeat(100) }) : bad));
+        assert.equal((await translateToEnglish({ ...reel, text: long })).model, ANALYSIS_MODELS[2]);
+    }
+});
+
+test('translation: a long transcript is translated in parts, in order, with nothing lost', async () => {
+    const segments = Array.from({ length: 200 }, (_, i) => ({ start: i, end: i + 1, text: `neno${i} `.repeat(8).trim() }));
+    const text = segments.map((s) => s.text).join(' ');
+    const parts = splitForTranslation(segments, text);
+    assert.ok(parts.length > 1 && parts.every((p) => p.length <= 3000));
+    assert.equal(parts.join(' '), text);
+    mockFetch((c) => answer({ english: JSON.parse(c.body.messages[1].content).transcript.toUpperCase() }));
+    assert.equal((await translateToEnglish({ ...reel, text, segments })).text, text.toUpperCase());
+});
+
+test('the AI breakdown leaves the best model to translations when both are on', async () => {
+    mockFetch(() => good);
+    assert.equal((await analyze({ apiKey: 'g', transcript: 'x', sparingBest: true })).model, ANALYSIS_MODELS[1]);
 });

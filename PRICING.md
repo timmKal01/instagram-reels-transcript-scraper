@@ -58,3 +58,8 @@ Developer revenue is 80% of the price, minus these costs.
 - **AI breakdown:** three Groq models in turn (gpt-oss-120b, gpt-oss-20b, qwen3.8-27b), 100 requests a day each on the free tier, so about 300 a day.
 - **Past that limit a reel still costs $0.009 (the user's decision, 2026-12-25):** the row has `analysis: null` and an `analysisNote`; the README, the form text, the status message and SUMMARY all say so.
 - **Fewer wrong charges:** on reels without speech Whisper sometimes made up a sentence ("Thank you.", a song title), and those were charged as transcripts. Nova-3 returned nothing for the same clips, so they are free now.
+
+## English translation by the AI models (2026-12-25)
+- **Why:** Whisper's translation of two Swahili reels was nonsense ("hold a woman's hand during the Mku"). Now gpt-oss-120b translates the transcript, with the caption as context.
+- **Models:** with a plain instruction gpt-oss-120b and gpt-oss-20b both reversed a key fact ("opposed by" became "nominated by"). The final instructions, with the caption as context, got it right 3 out of 3 times on gpt-oss-120b at low effort. gpt-oss-20b kept getting it wrong or gave no usable answer, so it is not used. Qwen 3.8 is the backup for short transcripts (its free tier allows 1,000 answer tokens a minute). Whisper is the last resort, for languages it knows well.
+- **Cost:** no charge event of its own. A translated reel uses one request per 3,000 characters from gpt-oss-120b's 100 a day (a 5-minute reel took 2); with translation on, the breakdown asks the other two models first. So about 100 good translations a day, all users together.
