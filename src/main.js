@@ -4,6 +4,7 @@ import { ProxyAgent } from 'undici';
 import { parseReel, parseProfile, profileReels, profileState, reelFromDatasetItem, findMedia, audioUrlFromDash, reelDetails, isNoSpeech, toSrt, hookFrom, wordsPerMinute } from './reel.js';
 import { translateToEnglish, analyze, TranscriptionLimitError } from './groq.js';
 import { createTranscriber } from './speech.js';
+import { stopTimes, remainingInput } from './timeLimit.js';
 
 await Actor.init();
 
@@ -86,6 +87,19 @@ const summary = {
     skippedAsSeen: 0, withoutAnalysis: 0, withoutTranslation: 0, audioSeconds: 0, words: 0, transcribedBy: {}, stoppedBecause: null,
 };
 
+// Apify can move a long run to another machine, which starts this file again. What's done is kept, so a moved run
+// carries on: no reel is charged or listed twice, and the totals go on from where they were.
+const STATE_KEY = 'RUN_STATE';
+const progress = await Actor.useState(STATE_KEY, { done: [], profileReels: [], summary: null });
+const restarted = Boolean(progress.summary);
+const done = new Set(progress.done);
+// The SDK saves this once when a move is announced. The reels still in progress finish after that, so each saves it again.
+let moving = false;
+let lastSave = Promise.resolve();
+Actor.on('migrating', () => { moving = true; });
+const saveIfMoving = () => (moving ? (lastSave = lastSave.then(() => Actor.setValue(STATE_KEY, progress))) : undefined);
+const markDone = (key) => { if (!done.has(key)) { done.add(key); progress.done.push(key); } };
+
 // Reels an earlier run settled (transcribed, or found to have no speech or no video) are skipped before they're
 // opened, so they cost nothing. Reels that failed or were hidden are not remembered, so a later run tries them again.
 const seenStore = opt.onlyNew ? await Actor.openKeyValueStore(opt.seenListName || SEEN_STORE) : null;
@@ -107,15 +121,17 @@ const requests = [];
 const profileRequests = [];
 const seen = new Set();
 const seenProfiles = new Set();
+const queued = new Map(); // shortcode -> link, for the list of reels left if the time runs out
 let queuedReels = 0;
 
 /** Queues a reel unless it's already queued or maxReels is reached; false when the cap stopped it. */
 function queueReel(list, shortcode, url, userData) {
     if (seen.has(shortcode)) return true;
-    if (seenBefore.has(shortcode)) { seen.add(shortcode); summary.skippedAsSeen++; return true; }
+    if (seenBefore.has(shortcode) && !done.has(shortcode)) { seen.add(shortcode); summary.skippedAsSeen++; return true; }
     if (queuedReels >= opt.maxReels) { summary.stoppedBecause = `maxReels (${opt.maxReels})`; return false; }
     seen.add(shortcode);
     queuedReels++;
+    queued.set(shortcode, url);
     list.push({ url, uniqueKey: shortcode, userData: { shortcode, ...userData } });
     return true;
 }
@@ -129,6 +145,7 @@ function queueProfile(profile, entry) {
 
 async function skipRow(entry, error) {
     summary.errors++;
+    if (restarted) return; // its row is already there
     await Actor.pushData({ rowType: 'error', title: `${entry}: skipped (not charged)`, sourceInput: entry, error, scrapedAt });
 }
 
@@ -185,6 +202,35 @@ async function queueDataset(datasetId) {
     }
 }
 if (opt.datasetId && queuedReels < opt.maxReels) await queueDataset(opt.datasetId);
+if (restarted) {
+    for (const [shortcode, url] of progress.profileReels) {
+        if (!queued.has(shortcode)) { seen.add(shortcode); queued.set(shortcode, url); queuedReels++; }
+    }
+    Object.assign(summary, progress.summary);
+    log.info(`This run was moved to another machine; carrying on after ${done.size} reel(s) and profile(s).`);
+}
+progress.summary = summary;
+
+// Apify cuts a run off at its time limit and shows it as failed. So this run stops starting reels a little before,
+// and close to the end it stops waiting for the ones in progress (those aren't charged).
+const stops = stopTimes(Date.now(), Actor.getEnv().timeoutAt);
+let timeRanOut = false;
+let closed = false;
+const delivering = new Set();
+
+/** Saves a reel's row (and charges it, with an event), unless the run has closed. The reel then counts as done. */
+async function deliver(request, row, event) {
+    if (closed) return null;
+    const saving = event ? Actor.pushData(row, event) : Actor.pushData(row);
+    delivering.add(saving);
+    try {
+        const result = await saving;
+        if (!(result?.eventChargeLimitReached && !result?.chargedCount)) markDone(request.uniqueKey);
+        return result;
+    } finally {
+        delivering.delete(saving);
+    }
+}
 
 async function proxyConfig() {
     try {
@@ -218,7 +264,7 @@ const tail = (request) => ({ ...(request.userData.extra ?? {}), sourceInput: req
 async function profileProblem(request, reason) {
     summary.errors++;
     const { username, sourceInput } = request.userData;
-    await Actor.pushData({ rowType: 'error', title: `@${username}: no reels read (not charged)`, profile: username, url: request.url, found: false, reason: `${reason} Not charged.`, sourceInput, scrapedAt });
+    await deliver(request, { rowType: 'error', title: `@${username}: no reels read (not charged)`, profile: username, url: request.url, found: false, reason: `${reason} Not charged.`, sourceInput, scrapedAt });
 }
 
 /** A profile's reels tab: queue its newest reels (up to reelsPerProfile), or a free row saying why there are none. */
@@ -252,19 +298,132 @@ async function handleProfile({ page, request, session }) {
     }
     summary.reelsFromProfiles += add.length;
     if (add.length) await crawler.addRequests(add);
+    progress.profileReels.push(...add.map((r) => [r.uniqueKey, r.url]));
+    markDone(request.uniqueKey);
 }
 
 // The run fee is charged once, when the first reel page loads from Instagram, so a run that never
 // reaches Instagram (browser or proxy failure, every page blocked) costs nothing.
 let runFee;
-const chargeRunFee = () => (runFee ??= Actor.charge({ eventName: EVENT_RUN }).then((r) => !(r?.eventChargeLimitReached && !r.chargedCount)));
+const chargeRunFee = () => (runFee ??= Actor.getChargingManager().getChargedEventCount(EVENT_RUN) > 0
+    ? Promise.resolve(true) // already charged, before the run was moved
+    : Actor.charge({ eventName: EVENT_RUN }).then((r) => !(r?.eventChargeLimitReached && !r.chargedCount)));
 
 async function pushFree(request, reason, extra = {}) {
+    if (closed) return;
     summary.noTranscript++;
-    await Actor.pushData({ ...base(request), found: false, ...extra, reason: `${reason} Not charged.`, ...tail(request) });
+    await deliver(request, { ...base(request), found: false, ...extra, reason: `${reason} Not charged.`, ...tail(request) });
 }
 
 let crawler;
+
+/** A reel page: its details, the transcript and the options, saved as one row. */
+async function handlePage({ page, request, session, proxyInfo }) {
+    if (done.has(request.uniqueKey)) return; // delivered just before the run was moved
+    if (request.label === 'PROFILE') return handleProfile({ page, request, session });
+    const { shortcode } = request.userData;
+    await page.waitForFunction(() => {
+        const h = document.documentElement.innerHTML;
+        return h.includes('video_dash_manifest') || h.includes('"if_not_gated_logged_out":null') || h.includes('"media_type":1') || location.pathname.startsWith('/accounts/login');
+    }, { timeout: 25_000, polling: 500 }).catch(() => {});
+    if (new URL(page.url()).pathname.startsWith('/accounts/login')) {
+        session?.retire();
+        throw new Error('Instagram showed a login page');
+    }
+    const found = findMedia(await page.content(), shortcode);
+    if (!found) {
+        session?.markBad();
+        throw new Error("the reel's data didn't load");
+    }
+    if (!(await chargeRunFee())) {
+        summary.stoppedBecause = 'maximum cost per run (too low for the run fee)';
+        await crawler.autoscaledPool?.abort();
+        return;
+    }
+    summary.reels++;
+    if (found.gated) return pushFree(request, "Instagram doesn't show this reel to logged-out visitors (a private account, or an age or region limit).");
+    const details = reelDetails(found.media);
+    if (!details.isVideo) { await settle(shortcode); return pushFree(request, 'This post is a photo, not a video, so there is nothing to transcribe.', details); }
+    if (!details.hasAudio) { await settle(shortcode); return pushFree(request, 'This reel has no sound, so there is nothing to transcribe.', details); }
+    const audioUrl = audioUrlFromDash(found.media.video_dash_manifest) ?? found.media.video_versions?.[0]?.url;
+    if (!audioUrl) return pushFree(request, "Instagram didn't give a playable file for this reel.", details);
+
+    const audio = await download(audioUrl, proxyInfo?.url);
+    let t;
+    try {
+        t = await transcribeReel(audio, { language: opt.language, caption: details.caption, wordTimestamps: opt.includeWordTimestamps });
+    } catch (err) {
+        if (err instanceof TranscriptionLimitError) return pushFree(request, 'The speech-to-text service reached its limit for now; run this reel again later.', details);
+        throw err;
+    }
+    if (t.noSpeech || isNoSpeech(t.text)) {
+        await settle(shortcode);
+        return pushFree(request, 'No speech in this reel (music or silence), so there is no transcript.', { ...details, durationSeconds: t.duration });
+    }
+
+    const wordCount = t.wordCount ?? t.text.split(/\s+/).filter(Boolean).length;
+    const extras = {};
+    if (opt.translateToEnglish && !/^en(glish)?$/i.test(String(t.language ?? ''))) {
+        try {
+            const tr = await translateToEnglish({ apiKey: groqKey, audio, text: t.text, segments: t.segments, language: t.language, caption: details.caption });
+            extras.textEnglish = tr.text;
+            extras.translationModel = tr.model;
+        } catch (err) {
+            const why = err instanceof TranscriptionLimitError ? "the Actor's daily limit for AI translations is used up for now" : 'the AI service had a problem';
+            extras.textEnglish = null;
+            extras.translationNote = `No English translation for this reel: ${why}. The transcript is complete and charged as usual.`;
+            summary.withoutTranslation++;
+            log.warning(`${shortcode}: no translation (${err.message}).`);
+        }
+    }
+    let analysisModel;
+    if (opt.analyze) {
+        extras.analysis = null;
+        try {
+            const a = await analyze({ apiKey: groqKey, transcript: t.text, caption: details.caption, account: details.ownerUsername, sparingBest: opt.translateToEnglish });
+            extras.analysis = a.analysis;
+            analysisModel = a.model;
+            if (!a.analysis) extras.analysisNote = "No AI breakdown for this reel: the AI's answer couldn't be read. The transcript is complete and charged as usual.";
+        } catch (err) {
+            const why = err instanceof TranscriptionLimitError ? "the Actor's daily limit for AI breakdowns is used up for now" : 'the AI service had a problem';
+            extras.analysisNote = `No AI breakdown for this reel: ${why}. The transcript is complete and charged as usual.`;
+            log.warning(`${shortcode}: no AI breakdown (${err.message}).`);
+        }
+    }
+    const row = {
+        ...base(request),
+        found: true,
+        ...details,
+        durationSeconds: t.duration,
+        language: t.language,
+        wordCount,
+        wordsPerMinute: wordsPerMinute(wordCount, t.segments),
+        hook: hookFrom(t.segments),
+        text: t.text,
+        ...extras,
+        ...(opt.includeSegments ? { segments: t.segments } : {}),
+        ...(opt.includeWordTimestamps ? { words: t.words } : {}),
+        ...(opt.includeSrt ? { srt: toSrt(t.segments) } : {}),
+        transcriptSource: 'speech-to-text',
+        model: t.model,
+        ...(analysisModel ? { analysisModel } : {}),
+        ...tail(request),
+    };
+    if (closed) return;
+    const result = await deliver(request, row, EVENT_TRANSCRIPT);
+    summary.transcripts++;
+    summary.transcribedBy[t.model] = (summary.transcribedBy[t.model] ?? 0) + 1;
+    if (opt.analyze && !extras.analysis) summary.withoutAnalysis++;
+    summary.words += wordCount;
+    summary.audioSeconds += t.duration ?? 0;
+    // Remembered only once delivered: a row held back by the buyer's spending limit is tried again next time.
+    if (!(result?.eventChargeLimitReached && !result?.chargedCount)) await settle(shortcode);
+    if (result?.eventChargeLimitReached) {
+        summary.stoppedBecause = 'maximum cost per run';
+        await crawler.autoscaledPool?.abort();
+    }
+}
+
 crawler = new PuppeteerCrawler({
     proxyConfiguration: await proxyConfig(),
     maxConcurrency: 3,
@@ -283,123 +442,57 @@ crawler = new PuppeteerCrawler({
         await blockRequests({ urlPatterns: BLOCKED });
         gotoOptions.waitUntil = 'domcontentloaded';
     }],
-    async requestHandler({ page, request, session, proxyInfo }) {
-        if (request.label === 'PROFILE') return handleProfile({ page, request, session });
-        const { shortcode } = request.userData;
-        await page.waitForFunction(() => {
-            const h = document.documentElement.innerHTML;
-            return h.includes('video_dash_manifest') || h.includes('"if_not_gated_logged_out":null') || h.includes('"media_type":1') || location.pathname.startsWith('/accounts/login');
-        }, { timeout: 25_000, polling: 500 }).catch(() => {});
-        if (new URL(page.url()).pathname.startsWith('/accounts/login')) {
-            session?.retire();
-            throw new Error('Instagram showed a login page');
-        }
-        const found = findMedia(await page.content(), shortcode);
-        if (!found) {
-            session?.markBad();
-            throw new Error("the reel's data didn't load");
-        }
-        if (!(await chargeRunFee())) {
-            summary.stoppedBecause = 'maximum cost per run (too low for the run fee)';
-            await crawler.autoscaledPool?.abort();
-            return;
-        }
-        summary.reels++;
-        if (found.gated) return pushFree(request, "Instagram doesn't show this reel to logged-out visitors (a private account, or an age or region limit).");
-        const details = reelDetails(found.media);
-        if (!details.isVideo) { await settle(shortcode); return pushFree(request, 'This post is a photo, not a video, so there is nothing to transcribe.', details); }
-        if (!details.hasAudio) { await settle(shortcode); return pushFree(request, 'This reel has no sound, so there is nothing to transcribe.', details); }
-        const audioUrl = audioUrlFromDash(found.media.video_dash_manifest) ?? found.media.video_versions?.[0]?.url;
-        if (!audioUrl) return pushFree(request, "Instagram didn't give a playable file for this reel.", details);
-
-        const audio = await download(audioUrl, proxyInfo?.url);
-        let t;
-        try {
-            t = await transcribeReel(audio, { language: opt.language, caption: details.caption, wordTimestamps: opt.includeWordTimestamps });
-        } catch (err) {
-            if (err instanceof TranscriptionLimitError) return pushFree(request, 'The speech-to-text service reached its limit for now; run this reel again later.', details);
-            throw err;
-        }
-        if (t.noSpeech || isNoSpeech(t.text)) {
-            await settle(shortcode);
-            return pushFree(request, 'No speech in this reel (music or silence), so there is no transcript.', { ...details, durationSeconds: t.duration });
-        }
-
-        const wordCount = t.wordCount ?? t.text.split(/\s+/).filter(Boolean).length;
-        const extras = {};
-        if (opt.translateToEnglish && !/^en(glish)?$/i.test(String(t.language ?? ''))) {
-            try {
-                const tr = await translateToEnglish({ apiKey: groqKey, audio, text: t.text, segments: t.segments, language: t.language, caption: details.caption });
-                extras.textEnglish = tr.text;
-                extras.translationModel = tr.model;
-            } catch (err) {
-                const why = err instanceof TranscriptionLimitError ? "the Actor's daily limit for AI translations is used up for now" : 'the AI service had a problem';
-                extras.textEnglish = null;
-                extras.translationNote = `No English translation for this reel: ${why}. The transcript is complete and charged as usual.`;
-                summary.withoutTranslation++;
-                log.warning(`${shortcode}: no translation (${err.message}).`);
-            }
-        }
-        let analysisModel;
-        if (opt.analyze) {
-            extras.analysis = null;
-            try {
-                const a = await analyze({ apiKey: groqKey, transcript: t.text, caption: details.caption, account: details.ownerUsername, sparingBest: opt.translateToEnglish });
-                extras.analysis = a.analysis;
-                analysisModel = a.model;
-                if (!a.analysis) extras.analysisNote = "No AI breakdown for this reel: the AI's answer couldn't be read. The transcript is complete and charged as usual.";
-            } catch (err) {
-                const why = err instanceof TranscriptionLimitError ? "the Actor's daily limit for AI breakdowns is used up for now" : 'the AI service had a problem';
-                extras.analysisNote = `No AI breakdown for this reel: ${why}. The transcript is complete and charged as usual.`;
-                log.warning(`${shortcode}: no AI breakdown (${err.message}).`);
-            }
-        }
-        const row = {
-            ...base(request),
-            found: true,
-            ...details,
-            durationSeconds: t.duration,
-            language: t.language,
-            wordCount,
-            wordsPerMinute: wordsPerMinute(wordCount, t.segments),
-            hook: hookFrom(t.segments),
-            text: t.text,
-            ...extras,
-            ...(opt.includeSegments ? { segments: t.segments } : {}),
-            ...(opt.includeWordTimestamps ? { words: t.words } : {}),
-            ...(opt.includeSrt ? { srt: toSrt(t.segments) } : {}),
-            transcriptSource: 'speech-to-text',
-            model: t.model,
-            ...(analysisModel ? { analysisModel } : {}),
-            ...tail(request),
-        };
-        const result = await Actor.pushData(row, EVENT_TRANSCRIPT);
-        // Remembered only once delivered: a row held back by the buyer's spending limit is tried again next time.
-        if (!(result?.eventChargeLimitReached && !result?.chargedCount)) await settle(shortcode);
-        summary.transcripts++;
-        summary.transcribedBy[t.model] = (summary.transcribedBy[t.model] ?? 0) + 1;
-        if (opt.analyze && !extras.analysis) summary.withoutAnalysis++;
-        summary.words += wordCount;
-        summary.audioSeconds += t.duration ?? 0;
-        if (result?.eventChargeLimitReached) {
-            summary.stoppedBecause = 'maximum cost per run';
-            await crawler.autoscaledPool?.abort();
-        }
+    async requestHandler(context) {
+        await handlePage(context);
+        await saveIfMoving();
     },
     async failedRequestHandler({ request }, error) {
+        if (closed) return;
         if (request.label === 'PROFILE') {
             return profileProblem(request, `Couldn't read this profile's reels from Instagram (${error.message}); it may be private. Try it again later.`);
         }
         summary.errors++;
-        await Actor.pushData({ ...base(request), found: false, reason: `Couldn't read this reel from Instagram: ${error.message}. Not charged; try it again later.`, ...tail(request) });
+        await deliver(request, { ...base(request), found: false, reason: `Couldn't read this reel from Instagram: ${error.message}. Not charged; try it again later.`, ...tail(request) });
+        await saveIfMoving();
     },
 });
 
-if (requests.length || profileRequests.length) await crawler.run([...requests, ...profileRequests]);
+if (requests.length || profileRequests.length) {
+    const crawl = crawler.run([...requests, ...profileRequests]);
+    if (stops) {
+        const at = (ms) => new Promise((resolve) => { setTimeout(resolve, Math.max(ms - Date.now(), 0)).unref(); });
+        at(stops.softAt).then(() => { timeRanOut = true; crawler.stop("Close to the run's time limit: finishing the reels in progress and starting no more."); });
+        await Promise.race([crawl, at(stops.hardAt)]);
+    } else {
+        await crawl;
+    }
+    closed = true;
+    await Promise.allSettled([...delivering]);
+    await new Promise(setImmediate); // lets those reels update the totals
+}
 await saveSeen(true);
 
+// What the time limit left undone, as a ready input for a new run.
+const reelsLeft = timeRanOut ? [...queued].filter(([shortcode]) => !done.has(shortcode)).map(([, url]) => url) : [];
+const profilesLeft = timeRanOut ? [...seenProfiles].filter((username) => !done.has(`profile:${username}`)) : [];
+const leftText = [reelsLeft.length && `${reelsLeft.length} reel(s)`, profilesLeft.length && `${profilesLeft.length} profile(s)`].filter(Boolean).join(' and ');
+if (leftText) {
+    summary.stoppedBecause = "the run's time limit";
+    summary.reelsLeft = reelsLeft.length;
+    const allowance = opt.maxReels - (queued.size - reelsLeft.length);
+    await Actor.setValue('REMAINING', remainingInput(input, { reels: reelsLeft, profiles: profilesLeft, reelsPerProfile: opt.reelsPerProfile, allowance }));
+    await Actor.pushData({
+        rowType: 'note',
+        title: `Stopped at the time limit: ${leftText} left (not charged)`,
+        note: "The run finished cleanly just before its time limit, so every row above is complete. To do the rest, open this run's key-value store, copy the record REMAINING and start a new run with it as the JSON input, or give the run a longer time limit.",
+        reelsLeft: reelsLeft.length,
+        ...(profilesLeft.length ? { profilesLeft: profilesLeft.length } : {}),
+        scrapedAt,
+    });
+}
+
 await Actor.setValue('SUMMARY', { ...summary, audioMinutes: Math.round(summary.audioSeconds / 6) / 10, scrapedAt });
-if (opt.onlyNew && summary.skippedAsSeen && !summary.reels && !summary.errors) {
+if (opt.onlyNew && summary.skippedAsSeen && !summary.reels && !summary.errors && !leftText) {
     await Actor.pushData({ rowType: 'note', title: 'No new reels (not charged)', note: `All ${summary.skippedAsSeen} reel(s) found were transcribed or checked by an earlier run, so nothing was opened or charged.`, seenList: opt.seenListName || SEEN_STORE, scrapedAt });
 } else if (!requests.length && !profileRequests.length && !summary.errors) {
     await Actor.pushData({ rowType: 'note', title: 'No reels in this run (not charged)', note: 'Add reel links to "reels", like https://www.instagram.com/reel/ABC123xyz/, or profiles to "profiles", like hubermanlab.', scrapedAt });
@@ -413,7 +506,7 @@ await Actor.setStatusMessage(
     + `${summary.withoutTranslation ? `; ${summary.withoutTranslation} without a translation (see translationNote)` : ''}`
     + `${summary.noTranscript ? `; ${summary.noTranscript} without a transcript (free)` : ''}`
     + `${summary.errors ? `; ${summary.errors} problem(s), see the uncharged rows` : ''}`
-    + `${summary.stoppedBecause ? `; stopped at ${summary.stoppedBecause}` : ''}.`,
+    + `${summary.stoppedBecause ? `; stopped at ${summary.stoppedBecause}` : ''}${leftText ? ` with ${leftText} left (not charged; see the last row)` : ''}.`,
     { isStatusMessageTerminal: true },
 );
 await Actor.exit();

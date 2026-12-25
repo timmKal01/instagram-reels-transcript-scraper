@@ -8,6 +8,25 @@ Built for creators and marketers studying what works in reels, repurposing reels
 
 ![How it works: one run on a creator, a transcript with its hook, the AI breakdown, a Swahili reel in English, then the dataset](https://raw.githubusercontent.com/timmKal01/instagram-reels-transcript-scraper/master/assets/demo-how-it-works.gif)
 
+## Already using Apify's Instagram Reel Scraper?
+
+Keep using it to find reels, and use this Actor for the transcripts. You also get the AI breakdown, for less than its own transcript add-on:
+
+| 1,000 reels, scraping included | With Apify's transcript add-on | With this Actor |
+|---|---|---|
+| Up to 1 minute each, Free plan | $50.60 | **$11.61** |
+| Up to 1 minute each, Business plan | $28.00 | **$10.01** |
+| 1 to 2 minutes each, Free plan | $98.60 | **$11.61** |
+| 1 to 2 minutes each, Business plan | $55.00 | **$10.01** |
+
+The add-on is charged for each started minute of a reel. This Actor charges per reel, whatever its length.
+
+1. Run the Reel Scraper as usual, with `includeTranscript` off.
+2. Copy the ID of the run's dataset.
+3. Paste it into `datasetId` here, and set `maxReels` to the number of reels you want (100 unless you change it).
+
+If you'd rather have everything from a single run, the add-on is simpler. Prices checked on 25 December 2026.
+
 ## What you get
 
 - **Whole profiles:** give a handle like `hubermanlab` and get its newest reels, up to 12 (what Instagram shows logged-out visitors), each with its play count and whether it's pinned.
@@ -125,7 +144,7 @@ A reel without a transcript comes back free, with `found: false` and a `reason`,
 
 | Field | What it is |
 |---|---|
-| `rowType` | `transcript` for every reel; `error` for an input that isn't a reel or profile, a profile with no reels to read, or a dataset that can't be read; `note` when a run has nothing to do (or nothing new) |
+| `rowType` | `transcript` for every reel; `error` for an input that isn't a reel or profile, a profile with no reels to read, or a dataset that can't be read; `note` when a run has nothing to do (or nothing new), or stopped at its time limit |
 | `found` | `true` when the row has a transcript (charged), `false` when not (free, see `reason`) |
 | `text` | The whole transcript as one block of text |
 | `analysis` | The AI breakdown: `summary`, `keyPoints`, `topics`, `callToAction`, `format`, `hookStyle` (when `analyze` is on, the default) |
@@ -154,6 +173,7 @@ The Actor opens each profile's reels tab and each public reel page the way a log
 - **AI translation can get details wrong,** more often in less common languages. Check names, numbers and who did what before you quote one.
 - **Up to 12 reels per profile:** Instagram shows logged-out visitors a profile's 12 newest reels, pinned ones first, and nothing more. This Actor never logs in. For more, run an Instagram scraper on the account and give its dataset here, or paste the reel links.
 - **Play counts come with profile reels only:** a reel's own page doesn't show them to logged-out visitors, so reels given as links have no `playCount`.
+- **Big runs:** plan on roughly an hour for 1,000 reels. A run that gets close to its time limit (4 hours unless you change it) finishes cleanly instead of failing: you keep every row, the last row says how many reels are left, and the key-value store record `REMAINING` is a ready input for a new run that does the rest. Reels it didn't get to aren't charged.
 
 ## Pricing
 

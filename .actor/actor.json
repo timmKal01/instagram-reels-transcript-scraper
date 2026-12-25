@@ -2,7 +2,7 @@
     "actorSpecification": 1,
     "name": "instagram-reels-transcript-scraper",
     "title": "Instagram Reels Transcript Scraper | $9 per 1,000",
-    "description": "Instagram Reels transcripts at $9 per 1,000 reels plus 1 cent a run, AI breakdown included: reel links, profiles or another scraper's results to text, timestamps or SRT, with a summary, key points, hook and call to action, the caption, account, plays and likes. Schedule it for only new reels.",
+    "description": "Instagram Reels transcripts at $9 per 1,000 reels plus 1 cent a run, AI breakdown included. Already use Apify's Instagram Reel Scraper? Give this its results and pay less than for its transcript add-on. Also takes reel links and profiles. Get text, timestamps, SRT, summary, hook and call to action.",
     "version": "0.1",
     "meta": {
         "templateId": "custom-puppeteer"
