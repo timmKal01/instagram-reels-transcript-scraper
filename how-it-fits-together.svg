@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="680" viewBox="0 0 1100 680" role="img" aria-label="How it fits together: reel links, profiles or another scraper's dataset go into this actor, which opens each reel without logging in, turns the speech into text, and adds an AI breakdown and an English translation. The results come as JSON, CSV or over the Apify API, to AI agents over Apify MCP, or on a schedule">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#8a8a8a"/></marker>
+    <marker id="arrowDim" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#7a7a7a"/></marker>
+  </defs>
+  <rect width="1100" height="680" fill="#1b1b1b"/>
+  <text x="32" y="52" fill="#f2f2f2" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="25" font-weight="600">How it fits together</text>
+  <line x1="32" y1="72" x2="1068" y2="72" stroke="#4a4a4a"/>
+  <g fill="none" stroke="#4a4a4a" stroke-width="1.2">
+    <rect x="32" y="96" width="210" height="486" rx="4"/><rect x="296" y="96" width="220" height="486" rx="4"/><rect x="570" y="96" width="226" height="486" rx="4"/>
+  </g>
+  <g fill="#d8d8d8" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.5" text-anchor="middle">
+    <text x="137" y="126">What you give it</text><text x="406" y="126">This Apify actor</text><text x="683" y="126">What you get</text><text x="956" y="126">Where it goes</text>
+  </g>
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5" fill="#ededed" text-anchor="middle">
+    <rect x="50" y="152" width="174" height="76" rx="6" fill="#232323" stroke="#3d3d3d"/>
+    <text x="137" y="195">Reel links</text>
+    <rect x="50" y="262" width="174" height="76" rx="6" fill="#232323" stroke="#3d3d3d"/>
+    <text x="137" y="295">Profiles: up to 12<tspan x="137" dy="19">newest reels each</tspan></text>
+    <rect x="50" y="372" width="174" height="76" rx="6" fill="#232323" stroke="#3d3d3d"/>
+    <text x="137" y="405">Another scraper's<tspan x="137" dy="19">dataset</tspan></text>
+    <rect x="314" y="152" width="184" height="76" rx="6" fill="#2a2a2a" stroke="#4a4a4a"/>
+    <text x="406" y="185">Opens each reel<tspan x="406" dy="19">without logging in</tspan></text>
+    <rect x="314" y="262" width="184" height="76" rx="6" fill="#2a2a2a" stroke="#4a4a4a"/>
+    <text x="406" y="295">Speech to text,<tspan x="406" dy="19">language detected</tspan></text>
+    <rect x="314" y="372" width="184" height="76" rx="6" fill="#2a2a2a" stroke="#4a4a4a"/>
+    <text x="406" y="415">AI breakdown</text>
+    <rect x="314" y="482" width="184" height="76" rx="6" fill="#2a2a2a" stroke="#4a4a4a"/>
+    <text x="406" y="515">AI translation<tspan x="406" dy="19">(optional)</tspan></text>
+    <rect x="588" y="152" width="190" height="76" rx="6" fill="#232323" stroke="#3d3d3d"/>
+    <text x="683" y="185">Caption, account,<tspan x="683" dy="19">likes, comments</tspan></text>
+    <rect x="588" y="262" width="190" height="76" rx="6" fill="#232323" stroke="#3d3d3d"/>
+    <text x="683" y="295">Transcript, hook,<tspan x="683" dy="19">timestamps, SRT</tspan></text>
+    <rect x="588" y="372" width="190" height="76" rx="6" fill="#232323" stroke="#3d3d3d"/>
+    <text x="683" y="405">Summary, key points,<tspan x="683" dy="19">call to action</tspan></text>
+    <rect x="588" y="482" width="190" height="76" rx="6" fill="#232323" stroke="#3d3d3d"/>
+    <text x="683" y="515">The transcript<tspan x="683" dy="19">in English</tspan></text>
+    <rect x="858" y="152" width="196" height="76" rx="6" fill="#232323" stroke="#3d3d3d"/>
+    <text x="956" y="185">JSON, CSV or<tspan x="956" dy="19">the API</tspan></text>
+    <rect x="858" y="262" width="196" height="76" rx="6" fill="#232323" stroke="#3d3d3d"/>
+    <text x="956" y="295">AI agents over<tspan x="956" dy="19">Apify MCP</tspan></text>
+    <rect x="858" y="372" width="196" height="76" rx="6" fill="#232323" stroke="#3d3d3d"/>
+    <text x="956" y="405">Schedules: only<tspan x="956" dy="19">the new reels</tspan></text>
+  </g>
+  <g stroke="#8a8a8a" stroke-width="1.4" fill="none" marker-end="url(#arrow)">
+    <path d="M 224 190 L 308 190"/>
+    <path d="M 224 300 C 270 300, 262 200, 308 200"/>
+    <path d="M 224 410 C 282 410, 254 212, 308 212"/>
+    <path d="M 406 228 L 406 256"/><path d="M 406 338 L 406 366"/><path d="M 406 448 L 406 476"/>
+    <path d="M 498 190 L 582 190"/><path d="M 498 300 L 582 300"/><path d="M 498 410 L 582 410"/><path d="M 498 520 L 582 520"/>
+    <path d="M 796 190 L 852 190"/><path d="M 796 300 L 852 300"/><path d="M 796 410 L 852 410"/>
+  </g>
+  <path d="M 956 448 L 956 612 Q 956 624 944 624 L 149 624 Q 137 624 137 612 L 137 588" stroke="#7a7a7a" stroke-width="1.2" stroke-dasharray="4 4" fill="none" marker-end="url(#arrowDim)"/>
+  <text x="546" y="650" fill="#a8a8a8" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" text-anchor="middle">run it again on a schedule: reels already done are skipped for free</text>
+</svg>

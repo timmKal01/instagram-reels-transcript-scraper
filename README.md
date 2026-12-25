@@ -4,6 +4,10 @@ Paste Instagram reel links or profiles and get what's said in each reel as clean
 
 Built for creators and marketers studying what works in reels, repurposing reels into posts, threads and newsletters, and feeding transcripts to AI tools.
 
+![How it fits together: reel links, profiles or a dataset go in; transcripts, AI breakdowns and English translations come out](https://raw.githubusercontent.com/timmKal01/instagram-reels-transcript-scraper/master/how-it-fits-together.svg)
+
+![How it works: one run on a creator, a transcript with its hook, the AI breakdown, a Swahili reel in English, then the dataset](https://raw.githubusercontent.com/timmKal01/instagram-reels-transcript-scraper/master/assets/demo-how-it-works.gif)
+
 ## What you get
 
 - **Whole profiles:** give a handle like `hubermanlab` and get its newest reels, up to 12 (what Instagram shows logged-out visitors), each with its play count and whether it's pinned.
